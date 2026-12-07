@@ -213,3 +213,19 @@ async def test_failed_warmup_does_not_unfreeze_a_freeze_it_never_made() -> None:
     finally:
         gc.unfreeze()
     assert gc.get_freeze_count() <= before
+
+
+async def test_stop_during_warmup_is_terminal() -> None:
+    gate = threading.Event()
+    engine = RerankEngine(LenBackend(gate), MICRO)
+    starting = asyncio.create_task(engine.start(warmup=[("q", ["a"])]))
+    await asyncio.sleep(0.05)  # warm-up is blocked in the worker
+    stopping = asyncio.create_task(engine.stop())
+    await asyncio.sleep(0.05)
+    gate.set()
+    await stopping
+    with pytest.raises(DependencyUnavailableError):
+        await starting
+    assert engine._task is None  # noqa: SLF001 - no batcher was started after stop()
+    with pytest.raises(DependencyUnavailableError):
+        await engine.start()

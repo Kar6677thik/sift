@@ -64,19 +64,30 @@ class RerankEngine:
         return self._clock() if self._clock else asyncio.get_running_loop().time()
 
     async def start(self, warmup: Sequence[Group] = ()) -> None:
-        """Warm up (compile kernels, allocate), optionally freeze the GC, start the batcher."""
+        """Warm up (compile kernels, allocate), optionally freeze the GC, start the batcher.
+
+        ``gc_freeze`` is a process-wide policy: the engine must be the only freeze owner in its
+        process (the API server and the benchmark runners each run one at a time). ``stop()``
+        is terminal; a stop that lands during warm-up makes this start fail without side effects.
+        """
         loop = asyncio.get_running_loop()
+        self._check_not_stopped()
         if warmup:
             await loop.run_in_executor(
                 self._executor, self.backend.score_groups, list(warmup), self.options
             )
+        self._check_not_stopped()  # stop() may have run while warm-up was in the worker
         if self.options.gc_freeze:
-            # the process-wide GC freeze has one owner: run one gc_freeze engine at a time
             freeze_after_warmup()
             self._froze = True
         if self.options.micro_batch:
             self._queue = asyncio.Queue(maxsize=self.options.queue_size)
             self._task = asyncio.create_task(self._batch_loop(), name="rerank-batcher")
+
+    def _check_not_stopped(self) -> None:
+        if self._stopped:
+            msg = "engine stopped"
+            raise DependencyUnavailableError(msg)
 
     async def stop(self) -> None:
         """Stop the batcher, fail queued requests, release the worker, undo the GC freeze."""
@@ -104,9 +115,7 @@ class RerankEngine:
             raise InvalidInputError(msg)
         if not docs:
             return []
-        if self._stopped:
-            msg = "engine stopped"
-            raise DependencyUnavailableError(msg)
+        self._check_not_stopped()
         if self._queue is None:
             if self._in_flight >= self.options.queue_size:
                 msg = "rerank queue is full"
