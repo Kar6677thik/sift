@@ -11,6 +11,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import time
 from pathlib import Path
@@ -39,16 +40,23 @@ ESCI = {
 def log(message: str) -> None:
     line = f"{time.strftime('%H:%M:%S')} {message}"
     print(line, flush=True)
-    with LOG.open("a") as fh:
-        fh.write(line + "\n")
+    append_log(line + "\n")
+
+
+def append_log(text: str) -> None:
+    """Best effort: a full output disk must not abort the remaining jobs."""
+    try:
+        with LOG.open("a") as fh:
+            fh.write(text)
+    except OSError as exc:
+        print(f"log write failed: {exc!r}", file=sys.stderr, flush=True)
 
 
 def sh(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
        check: bool = True) -> subprocess.CompletedProcess[str]:  # fmt: skip
     log("$ " + " ".join(cmd))
     done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
-    with LOG.open("a") as fh:
-        fh.write(done.stdout[-20000:] + done.stderr[-20000:] + "\n")
+    append_log(done.stdout[-20000:] + done.stderr[-20000:] + "\n")
     if check and done.returncode != 0:
         log(f"FAILED ({done.returncode}): {done.stderr[-3000:]}")
         raise SystemExit(done.returncode)

@@ -7,7 +7,10 @@ on CPUs with VNNI/AVX-512 the int8 GEMMs are faster than FP32 (Jacob et al., 201
 from __future__ import annotations
 
 import hashlib
+import os
+import tempfile
 import warnings
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -19,7 +22,6 @@ from sift.serving.backends import CrossEncoderBackend
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
@@ -40,14 +42,34 @@ def onnx_cache_key(model: str, config_json: str) -> str:
 
 
 def publish_atomically(dst: Path, write: Callable[[Path], object]) -> None:
-    """Write to a sibling temp file and rename, so a crash never leaves a truncated model."""
-    tmp = dst.with_name(f".{dst.name}.tmp")
-    tmp.unlink(missing_ok=True)
+    """Write to a sibling temp file and rename, so a crash never leaves a truncated model.
+
+    The temp name is unique per call, so concurrent cache misses never share a partial file.
+    """
+    fd, name = tempfile.mkstemp(dir=dst.parent, prefix=f".{dst.stem}.", suffix=dst.suffix)
+    os.close(fd)
+    tmp = dst.with_name(Path(name).name)
     try:
         write(tmp)
         tmp.replace(dst)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+class _ByName(torch.nn.Module):
+    """Binds positional graph inputs to the model's keyword arguments.
+
+    Positional binding would feed ``token_type_ids`` as ``attention_mask`` whenever a
+    tokenizer emits the former without the latter.
+    """
+
+    def __init__(self, model: PreTrainedModel, names: list[str]) -> None:
+        super().__init__()
+        self.model = model
+        self.names = names
+
+    def forward(self, *inputs: torch.Tensor) -> torch.Tensor:
+        return self.model(**dict(zip(self.names, inputs, strict=True))).logits
 
 
 def export(model: PreTrainedModel, tokenizer: PreTrainedTokenizerBase, path: Path) -> None:
@@ -63,7 +85,8 @@ def export(model: PreTrainedModel, tokenizer: PreTrainedTokenizerBase, path: Pat
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # also TracerWarnings from shape checks while tracing
         torch.onnx.export(
-            model, args, str(path), input_names=names, output_names=["logits"],
+            _ByName(model, names).eval(), args, str(path),
+            input_names=names, output_names=["logits"],
             dynamic_axes=axes, opset_version=OPSET, dynamo=False,
         )  # fmt: skip
 

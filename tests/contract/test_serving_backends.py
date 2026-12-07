@@ -95,9 +95,12 @@ def test_onnx_backend_matches_torch(tok, tmp_path) -> None:  # type: ignore[no-u
     assert (tmp_path / "m.int8.onnx").stat().st_size < (tmp_path / "m.onnx").stat().st_size
 
 
-def test_onnx_export_without_token_type_ids(tok, tmp_path) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize(
+    "inputs", [["input_ids", "attention_mask"], ["input_ids", "token_type_ids"]]
+)
+def test_onnx_export_binds_whatever_inputs_the_tokenizer_emits(tok, tmp_path, inputs) -> None:  # type: ignore[no-untyped-def]
     roberta_like = copy.deepcopy(tok)
-    roberta_like.model_input_names = ["input_ids", "attention_mask"]
+    roberta_like.model_input_names = inputs
     model = tiny_models.cross_encoder(len(tok))
     export(model, roberta_like, tmp_path / "m.onnx")
     opts = EngineOptions(forward_batch=4, batch_tokenize=True)
@@ -125,4 +128,25 @@ def test_publish_atomically_leaves_nothing_on_failure(tmp_path) -> None:  # type
     assert list(tmp_path.iterdir()) == []
     publish_atomically(dst, lambda tmp: tmp.write_bytes(b"ok"))
     assert dst.read_bytes() == b"ok"
+    assert list(tmp_path.iterdir()) == [dst]
+
+
+def test_concurrent_publishers_never_share_a_temp_file(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    dst, seen = tmp_path / "m.onnx", []
+
+    def inner(tmp: Path) -> None:
+        seen.append(tmp)
+        tmp.write_bytes(b"inner")
+
+    def outer(tmp: Path) -> None:
+        seen.append(tmp)
+        tmp.write_bytes(b"outer-partial")
+        # a second writer misses the same cache entry while the first is still writing
+        publish_atomically(dst, inner)
+        assert tmp.read_bytes() == b"outer-partial"
+        tmp.write_bytes(b"outer")
+
+    publish_atomically(dst, outer)
+    assert seen[0] != seen[1]
+    assert dst.read_bytes() == b"outer"
     assert list(tmp_path.iterdir()) == [dst]
