@@ -36,5 +36,6 @@ class Settings(BaseSettings):
     encode_timeout_ms: int = 500
     ann_timeout_ms: int = 500
     bm25_timeout_ms: int = 500
+    offload_threads: int = Field(default=4, ge=1)  # per pool: dense (encode + ANN) and BM25
     candidates: int = 200
     trace_console: bool = False  # print finished spans as JSON (no collector in this repo)

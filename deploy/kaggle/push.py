@@ -49,26 +49,26 @@ def pin_commit(commit: str) -> None:
     refs = dict(reversed(line.split("	")) for line in listed.splitlines() if line.strip())
     # an annotated tag lists its object and the peeled commit (``^{}``); a lightweight one only
     remote_target = refs.get(f"refs/tags/{tag}^{{}}", refs.get(f"refs/tags/{tag}"))
+    local = git("rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}", check=False).strip()
+    if local and local != commit:
+        msg = f"local tag {tag} points to {local}, not {commit}"
+        raise SystemExit(msg)
     if remote_target is not None:
         if remote_target != commit:
             msg = f"tag {tag} on origin points to {remote_target}, not {commit}"
             raise SystemExit(msg)
-        git("fetch", "origin", "tag", tag, "--no-tags", timeout=GIT_NET_S)  # reuse it as is
-        return
-    if git("tag", "--list", tag).strip():
-        local = git("rev-parse", f"{tag}^{{commit}}").strip()
-        if local != commit:
-            msg = f"local tag {tag} points to {local}, not {commit}"
-            raise SystemExit(msg)
-    else:
+        if not local:  # a local tag for the same commit may be another tag object: keep it
+            git("fetch", "origin", "tag", tag, "--no-tags", timeout=GIT_NET_S)
+        return  # origin already pins the commit
+    if not local:
         git("tag", "-a", tag, commit, "-m", f"Source of a Kaggle run at {commit[:7]}")
     git("push", "origin", tag, timeout=GIT_NET_S)  # the local tag stays for a later retry
 
 
-def git(*args: str, timeout: float | None = None) -> str:
+def git(*args: str, timeout: float | None = None, check: bool = True) -> str:
     try:
         return subprocess.run(
-            ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True,
+            ["git", *args], cwd=ROOT, check=check, capture_output=True, text=True,
             timeout=timeout,
         ).stdout  # fmt: skip
     except subprocess.TimeoutExpired as exc:

@@ -128,3 +128,15 @@ async def test_any_bm25_error_keeps_the_dense_hits() -> None:
 async def test_both_first_stages_failing_is_unavailable() -> None:
     with pytest.raises(DependencyUnavailableError):
         await service(encoder=None, lexical=BrokenLexical()).search("red mug", 2)
+
+
+async def test_bm25_runs_on_its_own_offload() -> None:
+    seen: list[str] = []
+
+    async def lexical(fn: object, *args: object) -> object:
+        seen.append(getattr(fn, "__name__", ""))
+        return await to_thread(fn, *args)  # type: ignore[arg-type]
+
+    res = await service(lexical_offload=lexical).search("shoe", 2, rerank=False, hybrid=True)
+    assert seen == ["search"]
+    assert "bm25" in res.timings_ms

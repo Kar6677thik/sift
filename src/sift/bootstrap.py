@@ -226,9 +226,14 @@ def _demo_catalogue(path: Path) -> Catalogue:
 
 def search_app(settings: Settings) -> FastAPI:
     """Build every adapter from settings and return the ASGI app (the service's root)."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
     from contextlib import asynccontextmanager  # noqa: PLC0415
 
-    from sift.application.search import SearchBudgets, SearchService, to_thread  # noqa: PLC0415
+    from sift.application.search import (  # noqa: PLC0415
+        SearchBudgets,
+        SearchService,
+        pool_offload,
+    )
     from sift.entrypoints.api import create_app  # noqa: PLC0415
     from sift.serving.engine import RerankEngine  # noqa: PLC0415
 
@@ -238,10 +243,13 @@ def search_app(settings: Settings) -> FastAPI:
     if settings.reranker_model and not settings.demo:
         engine = _reranker_engine(settings, RerankEngine)
     lexical = bm25(list(cat.texts)) if settings.bm25 else None
+    dense_pool = ThreadPoolExecutor(settings.offload_threads, thread_name_prefix="dense")
+    lexical_pool = ThreadPoolExecutor(settings.offload_threads, thread_name_prefix="bm25")
     service = SearchService(
         catalogue=cat, encoder=enc, index=idx, lexical=lexical,
         reranker=engine if engine is not None else _missing_reranker(settings),
-        offload=to_thread,
+        # separate pools: dense work that outlives its deadline cannot starve the BM25 fallback
+        offload=pool_offload(dense_pool), lexical_offload=pool_offload(lexical_pool),
         budgets=SearchBudgets(
             candidates=settings.candidates, rerank_depth=settings.rerank_depth,
             rerank_timeout_s=settings.rerank_timeout_ms / 1e3,
@@ -266,6 +274,8 @@ def search_app(settings: Settings) -> FastAPI:
         finally:
             if engine is not None:
                 await engine.stop()
+            dense_pool.shutdown(wait=False, cancel_futures=True)
+            lexical_pool.shutdown(wait=False, cancel_futures=True)
             provider.shutdown()
 
     return create_app(service, engine, lifespan=lifespan, tracer=provider.get_tracer("sift"))

@@ -52,15 +52,14 @@ kubectl apply -k "$WORK/overlay"
 kubectl -n sift rollout status deploy/sift-search --timeout=180s
 kubectl -n sift get pods -o wide
 
-client() {  # client <namespace> <name> <labels-json> -> prints curl's exit code, or "none"
-  local ns=$1 name=$2 labels=$3
+client() {  # client <namespace> <name> <labels-json> <url> -> prints curl's exit code, or "none"
+  local ns=$1 name=$2 labels=$3 url=$4
   kubectl -n "$ns" run "$name" --image="$CURL_IMAGE" --restart=Never --overrides="$(cat <<JSON
 {"metadata": {"labels": $labels},
  "spec": {"securityContext": {"runAsNonRoot": true, "runAsUser": 100,
                               "seccompProfile": {"type": "RuntimeDefault"}},
           "containers": [{"name": "$name", "image": "$CURL_IMAGE",
-            "command": ["curl", "-sS", "--fail", "--max-time", "5",
-                        "http://sift-search.sift.svc.cluster.local/search?q=red%20running%20shoes&k=3"],
+            "command": ["curl", "-sS", "--fail", "--connect-timeout", "5", "$url"],
             "securityContext": {"allowPrivilegeEscalation": false,
                                 "capabilities": {"drop": ["ALL"]}}}]}}
 JSON
@@ -74,8 +73,9 @@ JSON
   echo "${code:-none}"
 }
 
+QUERY="search?q=red%20running%20shoes&k=3"
 echo "--- allowed client (labelled, in the service namespace)"
-code=$(client sift allowed '{"sift.io/client": "true"}')
+code=$(client sift allowed '{"sift.io/client": "true"}' "http://sift-search/$QUERY")
 if [ "$code" != 0 ]; then
   echo "allowed client failed: curl exit $code" >&2
   exit 1
@@ -83,11 +83,14 @@ fi
 kubectl -n sift logs allowed | grep -q '"results"'
 # The blocked probe runs in a namespace without policies, so only the search pods' ingress policy
 # can stop it (in `sift` itself default-deny egress would block it first and prove nothing).
-# It must have run and timed out connecting (curl 28): a pod that never started, a DNS failure
-# (6) or an HTTP error (22) does not show that the policy blocked anything.
+# It targets the Service's ClusterIP, so there is no name lookup, and curl has only a connect
+# timeout (no --max-time; the pod wait bounds a hung response): curl 28 can only be the TCP
+# connect timing out. A pod that never started or an HTTP error (22) does not show that the
+# policy blocked anything.
 echo "--- unlabelled client from another namespace (must time out at the ingress policy)"
 kubectl create namespace sift-probe >/dev/null
-code=$(client sift-probe blocked '{}')
+ip=$(kubectl -n sift get svc sift-search -o jsonpath='{.spec.clusterIP}')
+code=$(client sift-probe blocked '{}' "http://$ip/$QUERY")
 if [ "$code" != 28 ]; then
   echo "expected the unlabelled client to time out (curl 28), got: $code" >&2
   exit 1

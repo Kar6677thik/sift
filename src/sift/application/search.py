@@ -5,7 +5,8 @@ slow or failing reranker returns the first-stage order, a slow or failing dense 
 to BM25 (design.md §5). Blocking work (encoding, ANN, BM25) runs through an injected ``offload``
 so the event loop never blocks. Each stage has a deadline; a timed-out offloaded call ends the
 caller's wait, but the worker thread finishes its call (Python threads cannot be cancelled), so
-the offload pool's size is what bounds that leftover work.
+the offload pool's size is what bounds that leftover work. BM25 can get its own
+``lexical_offload`` so stalled dense work cannot occupy the workers its fallback needs.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from sift.domain.fusion import reciprocal_rank_fusion
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from concurrent.futures import Executor
 
     from sift.application.dataset import Catalogue
     from sift.application.ports import LexicalRetriever, QueryEncoder, VectorIndex
@@ -89,6 +91,7 @@ class SearchService:
         lexical: LexicalRetriever | None,
         reranker: AsyncReranker | None,
         offload: Offload,
+        lexical_offload: Offload | None = None,
         budgets: SearchBudgets | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
@@ -98,6 +101,7 @@ class SearchService:
         self._lexical = lexical
         self._reranker = reranker
         self._offload = offload
+        self._lexical_offload = lexical_offload or offload
         self._budgets = budgets or SearchBudgets()
         self._clock = clock
 
@@ -136,7 +140,7 @@ class SearchService:
             msg = "BM25 not loaded"
             raise DependencyUnavailableError(msg)
         lex = self._lexical
-        _, ids = await self._timed("bm25", timings, self._offload(lex.search, [query], n),
+        _, ids = await self._timed("bm25", timings, self._lexical_offload(lex.search, [query], n),
                                    self._budgets.bm25_timeout_s)  # fmt: skip
         return [int(i) for i in ids[0] if i >= 0]
 
@@ -211,3 +215,12 @@ class SearchService:
 async def to_thread[T](fn: Callable[..., T], *args: object) -> T:
     """Default offload: the default thread pool (encoders and FAISS release the GIL)."""
     return await asyncio.to_thread(fn, *args)
+
+
+def pool_offload(executor: Executor) -> Offload:
+    """An offload bound to one executor, so stages can have separate worker pools."""
+
+    async def run(fn: Callable[..., Any], *args: object) -> Any:  # noqa: ANN401
+        return await asyncio.get_running_loop().run_in_executor(executor, fn, *args)
+
+    return run

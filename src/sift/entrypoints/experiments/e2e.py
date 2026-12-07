@@ -74,8 +74,15 @@ async def _load(base: str, queries: list[str], exp: E2eExperiment, rps: float,
 
 
 def _port_free(port: int) -> None:
-    """Refuse to start when something already listens there: it would answer our probes."""
+    """Refuse to start when something already listens there: it would answer our probes.
+
+    Binds with the same address reuse as the server's listener, so a port left in TIME_WAIT
+    by a previous run counts as free and only a live listener fails the probe.
+    """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        # Windows' SO_REUSEADDR would let us bind over a live listener; it has an exclusive flag
+        flag = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        s.setsockopt(socket.SOL_SOCKET, flag if flag is not None else socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
         except OSError as exc:
