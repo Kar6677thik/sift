@@ -8,7 +8,7 @@ IMAGE ?= sift:dev
 AUDIT_REQS := .audit-requirements.txt
 KAGGLE_USER ?= karthiksurkanti
 
-.PHONY: help setup sync fmt lint type test check audit build up bench clean
+.PHONY: reproduce help setup sync fmt lint type test check audit build up bench clean
 
 help: ## List every target with its description
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -51,10 +51,21 @@ up: ## Serve /search locally in demo mode (hashing encoder, no model downloads) 
 	SIFT_DEMO=true SIFT_PORT=8000 $(UV) run --frozen sift serve
 
 bench: ## Publish HEAD to Kaggle and start every benchmark kernel (GPU T4 + CPU; needs the Kaggle CLI)
-	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-retrieval 	  --jobs "retrieval experiments/m1-baselines.yaml --dataset {dataset}" "ann experiments/m2-ann.yaml --dataset {dataset}"
-	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-train 	  --jobs "train experiments/m2-negatives.yaml --dataset {dataset}"
-	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-serving 	  --jobs "serving experiments/m3-serving-minilm-gpu.yaml --dataset {dataset}" 	  "serving experiments/m3-serving-qwen-gpu.yaml --dataset {dataset}" 	  "serving experiments/m5-compression-gpu.yaml --dataset {dataset}" 	  "e2e experiments/m6-e2e-gpu.yaml --dataset {dataset}"
-	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-cpu --cpu 	  --jobs "serving experiments/m4-serving-cpu.yaml --dataset {dataset}" 	  "serving experiments/m4-serving-qwen-cpu.yaml --dataset {dataset}"
+	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-retrieval \
+	  --jobs "retrieval experiments/m1-baselines.yaml --dataset {dataset}" "ann experiments/m2-ann.yaml --dataset {dataset}"
+	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-train \
+	  --jobs "train experiments/m2-negatives.yaml --dataset {dataset}"
+	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-serving \
+	  --jobs "serving experiments/m3-serving-minilm-gpu.yaml --dataset {dataset}" \
+	  "serving experiments/m3-serving-qwen-gpu.yaml --dataset {dataset}" \
+	  "serving experiments/m5-compression-gpu.yaml --dataset {dataset}" \
+	  "e2e experiments/m6-e2e-gpu.yaml --dataset {dataset}"
+	$(UV) run --frozen python deploy/kaggle/push.py --user $(KAGGLE_USER) --slug sift-bench-cpu --cpu \
+	  --jobs "serving experiments/m4-serving-cpu.yaml --dataset {dataset}" \
+	  "serving experiments/m4-serving-qwen-cpu.yaml --dataset {dataset}"
+
+reproduce: ## Regenerate every results table and plot from the committed raw data in results/
+	$(UV) run --frozen --group analysis python -m analysis.reproduce
 
 clean: ## Remove caches and scratch output
 	rm -rf .mypy_cache .ruff_cache .pytest_cache .coverage htmlcov tmp
