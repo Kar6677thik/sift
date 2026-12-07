@@ -1,0 +1,12 @@
+# Smoke test of the serving ablation on CPU. Not a result.
+name: smoke-serving
+backend: {kind: cross-encoder, model: cross-encoder/ms-marco-MiniLM-L-6-v2, device: cpu}
+queries: 20
+concurrency: 4
+repetitions: 1
+warmup_requests: 2
+latency_points: [{ref: naive, load: 0.5}]
+latency_duration_s: 3
+configs:
+  - {name: naive}
+  - {name: full, options: {forward_batch: 32, batch_tokenize: true, micro_batch: true, length_buckets: true, gc_freeze: true}}

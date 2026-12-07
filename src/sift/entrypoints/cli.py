@@ -114,6 +114,27 @@ def ann(
     typer.echo(str(out))
 
 
+@app.command()
+def serving(
+    config: Path = typer.Argument(..., exists=True, help="experiments/<name>.yaml"),
+    dataset: str = typer.Option(..., help="Dataset artifact digest from `sift prepare`"),
+    results: Path = typer.Option(Path("results")),
+) -> None:
+    """Run a reranker serving ablation (throughput, latency, GC pauses, quality)."""
+    from sift.entrypoints.experiments.config import ServingExperiment, load_yaml  # noqa: PLC0415
+    from sift.entrypoints.experiments.serving import run_serving  # noqa: PLC0415
+
+    raw = load_yaml(config)
+    out = run_serving(
+        ServingExperiment.model_validate(raw),
+        dataset_digest=dataset,
+        store_root=Settings().artifacts_dir,
+        results_root=results,
+        raw_config=raw,
+    )
+    typer.echo(str(out))
+
+
 def main() -> None:
     """Console-script entry point."""
     app()

@@ -10,6 +10,7 @@ from sift.adapters.cross_encoder import CrossEncoderScorer
 from sift.adapters.esci import PreparedDataset
 from sift.adapters.faiss_index import FaissIndex, IndexSpec
 from sift.adapters.st_encoder import BGE_QUERY_PREFIX, SentenceTransformerEncoder
+from sift.serving.backends import CrossEncoderBackend, ScoringBackend, YesNoLlmBackend
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -77,3 +78,28 @@ def cross_encoder(
     return CrossEncoderScorer(
         model, device=dev, batch_size=batch_size, max_length=max_length, fp16=fp16 and dev == "cuda"
     )
+
+
+def serving_backend(
+    kind: str, model: str, *, dtype: str = "fp32", max_length: int = 256, device: str = "auto"
+) -> ScoringBackend:
+    """A reranker backend for the serving engine (``cross-encoder`` or ``yes-no-llm``)."""
+    import torch  # noqa: PLC0415
+    from transformers import (  # noqa: PLC0415
+        AutoModelForCausalLM,
+        AutoModelForSequenceClassification,
+        AutoTokenizer,
+    )
+
+    dev = "cpu" if device == "cpu" else _device()
+    torch_dtype = torch.float16 if dtype == "fp16" and dev == "cuda" else torch.float32
+    tok = AutoTokenizer.from_pretrained(model)
+    if kind == "cross-encoder":
+        net = AutoModelForSequenceClassification.from_pretrained(model, dtype=torch_dtype)
+        return CrossEncoderBackend(net, tok, device=dev, max_length=max_length, name=model)
+    if kind == "yes-no-llm":
+        tok.padding_side = "left"
+        net = AutoModelForCausalLM.from_pretrained(model, dtype=torch_dtype)
+        return YesNoLlmBackend(net, tok, device=dev, max_doc_tokens=max_length, name=model)
+    msg = f"unknown backend kind {kind!r}"
+    raise ValueError(msg)

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from sift.serving.options import EngineOptions
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -223,9 +225,9 @@ class AnnExperiment(_Strict):
 class BackendConfig(_Strict):
     """Reranker model behind the engine."""
 
-    kind: Literal["cross-encoder", "yes-no-llm", "onnx-cross-encoder"] = "cross-encoder"
+    kind: Literal["cross-encoder", "yes-no-llm"] = "cross-encoder"
     model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    dtype: Literal["fp32", "fp16", "int8"] = "fp32"
+    dtype: Literal["fp32", "fp16"] = "fp32"  # fp16 only takes effect on a GPU
     max_length: int = 256
     device: Literal["auto", "cpu"] = "auto"
 
@@ -236,6 +238,15 @@ class EngineConfig(_Strict):
     name: str
     options: dict[str, float | int | bool] = Field(default_factory=dict)
     backend: BackendConfig | None = None
+
+    @model_validator(mode="after")
+    def _valid_options(self) -> EngineConfig:
+        """Unknown or out-of-range toggles fail at load time, not mid-benchmark."""
+        try:
+            EngineOptions(**self.options)  # type: ignore[arg-type]
+        except TypeError as exc:
+            raise ValueError(str(exc)) from exc
+        return self
 
 
 class LatencyPoint(_Strict):
@@ -266,3 +277,13 @@ class ServingExperiment(_Strict):
     hourly_cost_usd: float = 0.0
     hourly_cost_source: str = ""
     configs: list[EngineConfig]
+
+    @model_validator(mode="after")
+    def _queue_holds_closed_loop(self) -> ServingExperiment:
+        """Closed-loop runs must never be shed: a rejected request would leave scores missing."""
+        for cfg in self.configs:
+            size = EngineOptions(**cfg.options).queue_size  # type: ignore[arg-type]
+            if size < self.concurrency:
+                msg = f"{cfg.name}: queue_size {size} < concurrency {self.concurrency}"
+                raise ValueError(msg)
+        return self
