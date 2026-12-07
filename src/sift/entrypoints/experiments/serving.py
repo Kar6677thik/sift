@@ -12,6 +12,7 @@ times, recording request latency and every GC pause.
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,7 @@ import pandas as pd
 import structlog
 
 from sift import bootstrap
+from sift.domain.compression import COMPRESSORS
 from sift.domain.metrics import ndcg_at_k
 from sift.domain.stats import compare
 from sift.entrypoints.experiments.results import new_result_dir, write_json
@@ -31,7 +33,9 @@ from sift.serving.options import EngineOptions
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sift.adapters.artifact_store import FileArtifactStore
     from sift.application.dataset import QuerySet
+    from sift.domain.text import ProductFields
     from sift.entrypoints.experiments.config import BackendConfig, ServingExperiment
     from sift.serving.backends import Group, ScoringBackend
 
@@ -39,16 +43,38 @@ log = structlog.get_logger()
 PCT = (50, 95, 99)
 
 
-def _workload(exp: ServingExperiment, qs: QuerySet, texts: dict[str, str]) -> tuple[
-    list[Group], list[list[str]]]:  # fmt: skip
-    groups: list[Group] = []
+def _workload(exp: ServingExperiment, qs: QuerySet) -> tuple[list[str], list[list[str]]]:
+    """Query texts and judged item ids of every request (same items for every text variant)."""
+    queries: list[str] = []
     item_ids: list[list[str]] = []
     for qid, qtext in zip(qs.ids, qs.texts, strict=True):
         items = qs.judged(qid)[: exp.max_docs]
         if items:
-            groups.append((qtext, [texts[i] for i in items]))
+            queries.append(qtext)
             item_ids.append(items)
-    return groups, item_ids
+    return queries, item_ids
+
+
+def _texts(
+    variant: str, fields: dict[str, ProductFields], exp: ServingExperiment,
+    store: FileArtifactStore, dataset_digest: str,
+) -> tuple[dict[str, str], float]:  # fmt: skip
+    """Item texts for one compression variant and the offline seconds it cost."""
+    if variant != "llm-summary":
+        t0 = time.perf_counter()
+        fn = COMPRESSORS[variant]
+        texts = {i: fn(f) for i, f in fields.items()}
+        return texts, time.perf_counter() - t0
+    ids = sorted(fields)
+    summariser = bootstrap.summariser(exp.summariser)
+    summaries = summariser.summarise([fields[i].document() for i in ids])
+    with store.create("summaries", {"dataset": dataset_digest, "model": exp.summariser,
+                                    "items": len(ids)}) as art:  # fmt: skip
+        pd.DataFrame({"item_id": ids, "summary": summaries}).to_parquet(
+            art.dir / "summaries.parquet", index=False
+        )
+    log.info("summaries.ready", digest=art.digest, seconds=round(summariser.seconds))
+    return dict(zip(ids, summaries, strict=True)), summariser.seconds
 
 
 def _ndcg(scores: dict[int, list[float]], item_ids: list[list[str]], qs: QuerySet,
@@ -130,12 +156,20 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
     store = bootstrap.artifact_store(store_root)
     ds = bootstrap.dataset(store, dataset_digest)
     qs = ds.queries(exp.split, limit=exp.queries)
-    cat = ds.catalogue()
-    texts = dict(zip(cat.ids, cat.texts, strict=True))
-    del cat
-    groups, item_ids = _workload(exp, qs, texts)
+    queries, item_ids = _workload(exp, qs)
     qids = [q for q in qs.ids if qs.judged(q)]
-    log.info("serving.workload", requests=len(groups), items=sum(len(d) for _, d in groups))
+    needed = {i for items in item_ids for i in items}
+    fields = ds.fields(needed)
+    variants: dict[str, dict[str, str]] = {}
+    offline_s: dict[str, float] = {}
+    for v in dict.fromkeys(c.text for c in exp.configs):
+        variants[v], offline_s[v] = _texts(v, fields, exp, store, dataset_digest)
+
+    def groups_for(variant: str) -> list[Group]:
+        texts = variants[variant]
+        return [(q, [texts[i] for i in items]) for q, items in zip(queries, item_ids, strict=True)]
+
+    log.info("serving.workload", requests=len(queries), items=sum(len(x) for x in item_ids))
 
     backends: dict[str, ScoringBackend] = {}
 
@@ -153,11 +187,12 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
     for cfg in exp.configs:
         opts = replace(EngineOptions(), **cfg.options)  # type: ignore[arg-type]
         log.info("serving.throughput", config=cfg.name, options=opts.label())
+        groups = groups_for(cfg.text)
         rows, scores = asyncio.run(_throughput(backend_for(cfg.backend), opts, groups, exp))
         quality[cfg.name] = _ndcg(scores, item_ids, qs, qids)
         b = cfg.backend or exp.backend
         thr_rows.extend({"config": cfg.name, "options": opts.label(), "model": b.model,
-                         "dtype": b.dtype, **r} for r in rows)  # fmt: skip
+                         "dtype": b.dtype, "text": cfg.text, **r} for r in rows)  # fmt: skip
 
     thr = pd.DataFrame(thr_rows)
     med: dict[str, float] = {
@@ -170,7 +205,9 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
         for cfg in exp.configs:
             opts = replace(EngineOptions(), **cfg.options)  # type: ignore[arg-type]
             log.info("serving.latency", config=cfg.name, rps=round(rps, 2))
-            rows = asyncio.run(_latency(backend_for(cfg.backend), opts, groups, exp, rps))
+            rows = asyncio.run(
+                _latency(backend_for(cfg.backend), opts, groups_for(cfg.text), exp, rps)
+            )
             lat_rows.extend({"config": cfg.name, "point": f"{point.load}x{point.ref}",
                              **r} for r in rows)  # fmt: skip
 
@@ -186,8 +223,11 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
     pd.DataFrame(qrows).to_csv(out / "quality.csv", index=False)
     pd.DataFrame({"query_id": qids, **quality}).to_parquet(out / "quality_per_query.parquet")
     write_json(out / "workload.json", {
-        "requests": len(groups), "items": sum(len(d) for _, d in groups),
-        "mean_items_per_request": float(np.mean([len(d) for _, d in groups])),
+        "requests": len(queries), "items": sum(len(x) for x in item_ids),
+        "mean_items_per_request": float(np.mean([len(x) for x in item_ids])),
+        "mean_words_per_item": {v: float(np.mean([len(t.split()) for t in texts.values()]))
+                                for v, texts in variants.items()},
+        "offline_compression_s": offline_s,
         "hourly_cost_usd": exp.hourly_cost_usd, "hourly_cost_source": exp.hourly_cost_source,
     })  # fmt: skip
     return out
