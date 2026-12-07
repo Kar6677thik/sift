@@ -288,3 +288,28 @@ class ServingExperiment(_Strict):
     hourly_cost_source: str = ""
     summariser: str = "Qwen/Qwen2.5-0.5B-Instruct"
     configs: list[EngineConfig]
+
+
+class E2eExperiment(_Strict):
+    """End-to-end ``/search`` load test against a real server process."""
+
+    name: str
+    seed: int = 1234
+    model: str = "BAAI/bge-small-en-v1.5"
+    query_prefix: str = "bge"
+    index_kind: Literal["flat", "hnsw", "ivfpq"] = "hnsw"
+    index_search_param: int = 128
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    reranker_dtype: Literal["fp32", "fp16"] = "fp16"
+    rerank_depth: int = 50
+    rerank_timeout_ms: int = 500
+    candidates: int = 200
+    split: Literal["dev", "test"] = "test"
+    queries: int = 2000
+    rps: list[float] = Field(default_factory=lambda: [5.0, 10.0, 20.0])
+    duration_s: float = 60.0
+    repetitions: int = 3
+    hybrid: bool = False
+    port: int = 8765
+    ready_timeout_s: float = 900.0
+    request_timeout_s: float = 10.0
