@@ -15,7 +15,7 @@ def test_generation_errors_are_translated(error: Exception) -> None:
     def fail(_docs: object) -> list[str]:
         raise error
 
-    summariser._summarise = fail  # type: ignore[method-assign]
+    summariser._summarise = fail  # type: ignore[method-assign, assignment]
     with pytest.raises(DependencyUnavailableError) as info:
         summariser.summarise(["doc"])
     assert info.value.__cause__ is error
