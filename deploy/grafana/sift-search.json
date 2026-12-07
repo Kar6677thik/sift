@@ -135,8 +135,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(sift_requests_total{namespace=\"$namespace\", status=~\"5..\"}[$__rate_interval])) / clamp_min(sum(rate(sift_requests_total{namespace=\"$namespace\"}[$__rate_interval])), 1e-9)",
-          "legendFormat": "errors"
+          "expr": "(sum by (endpoint) (rate(sift_requests_total{namespace=\"$namespace\", endpoint!~\"/healthz|/readyz|/metrics\", status=~\"5..\"}[$__rate_interval])) or 0 * sum by (endpoint) (rate(sift_requests_total{namespace=\"$namespace\", endpoint!~\"/healthz|/readyz|/metrics\"}[$__rate_interval]))) / clamp_min(sum by (endpoint) (rate(sift_requests_total{namespace=\"$namespace\", endpoint!~\"/healthz|/readyz|/metrics\"}[$__rate_interval])), 1e-9)",
+          "legendFormat": "{{endpoint}}"
         }
       ]
     },

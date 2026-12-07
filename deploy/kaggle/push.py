@@ -33,24 +33,47 @@ MAX_RUNTIME_S = 11 * 3600  # Kaggle sessions stop at 12 h
 DATASET_READY_TIMEOUT_S = 20 * 60
 DATASET_POLL_S = 20
 NEXT_PAGE = "Next Page Token = "
+GIT_NET_S = 60  # every git call that talks to origin
 
 
 def pin_commit(commit: str) -> None:
     """Tag and push ``run/<sha7>`` so the exact source stays reachable after squash-merges.
 
     Result manifests record this commit; a feature branch's commits disappear once it is
-    squash-merged and deleted, the tag does not.
+    squash-merged and deleted, the tag does not. An existing tag (local or on origin) is reused
+    only when it resolves to this exact commit; a tag that names another commit (a stale tag or
+    a 7-character prefix collision) stops the run and is left for its owner to resolve.
     """
     tag = f"run/{commit[:7]}"
-    if not git("tag", "--list", tag).strip():
+    listed = git("ls-remote", "--tags", "origin", f"refs/tags/{tag}*", timeout=GIT_NET_S)
+    refs = dict(reversed(line.split("	")) for line in listed.splitlines() if line.strip())
+    # an annotated tag lists its object and the peeled commit (``^{}``); a lightweight one only
+    remote_target = refs.get(f"refs/tags/{tag}^{{}}", refs.get(f"refs/tags/{tag}"))
+    if remote_target is not None:
+        if remote_target != commit:
+            msg = f"tag {tag} on origin points to {remote_target}, not {commit}"
+            raise SystemExit(msg)
+        git("fetch", "origin", "tag", tag, "--no-tags", timeout=GIT_NET_S)  # reuse it as is
+        return
+    if git("tag", "--list", tag).strip():
+        local = git("rev-parse", f"{tag}^{{commit}}").strip()
+        if local != commit:
+            msg = f"local tag {tag} points to {local}, not {commit}"
+            raise SystemExit(msg)
+    else:
         git("tag", "-a", tag, commit, "-m", f"Source of a Kaggle run at {commit[:7]}")
-    git("push", "origin", tag)
+    git("push", "origin", tag, timeout=GIT_NET_S)  # the local tag stays for a later retry
 
 
-def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout
+def git(*args: str, timeout: float | None = None) -> str:
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True,
+            timeout=timeout,
+        ).stdout  # fmt: skip
+    except subprocess.TimeoutExpired as exc:
+        msg = f"git {' '.join(args)} timed out after {timeout:.0f} s"
+        raise SystemExit(msg) from exc
 
 
 def kaggle(*args: str) -> str:

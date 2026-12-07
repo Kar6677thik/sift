@@ -52,31 +52,44 @@ kubectl apply -k "$WORK/overlay"
 kubectl -n sift rollout status deploy/sift-search --timeout=180s
 kubectl -n sift get pods -o wide
 
-client() {  # client <name> <labels-json> -> exit code of curl inside the pod
-  local name=$1 labels=$2
-  kubectl -n sift run "$name" --image="$CURL_IMAGE" --restart=Never --overrides="$(cat <<JSON
+client() {  # client <namespace> <name> <labels-json> -> prints curl's exit code, or "none"
+  local ns=$1 name=$2 labels=$3
+  kubectl -n "$ns" run "$name" --image="$CURL_IMAGE" --restart=Never --overrides="$(cat <<JSON
 {"metadata": {"labels": $labels},
  "spec": {"securityContext": {"runAsNonRoot": true, "runAsUser": 100,
                               "seccompProfile": {"type": "RuntimeDefault"}},
           "containers": [{"name": "$name", "image": "$CURL_IMAGE",
             "command": ["curl", "-sS", "--fail", "--max-time", "5",
-                        "http://sift-search/search?q=red%20running%20shoes&k=3"],
+                        "http://sift-search.sift.svc.cluster.local/search?q=red%20running%20shoes&k=3"],
             "securityContext": {"allowPrivilegeEscalation": false,
                                 "capabilities": {"drop": ["ALL"]}}}]}}
 JSON
-)"
-  kubectl -n sift wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=60s ||
-    kubectl -n sift wait --for=jsonpath='{.status.phase}'=Failed "pod/$name" --timeout=5s || true
-  kubectl -n sift logs "$name" || true
-  [ "$(kubectl -n sift get pod "$name" -o jsonpath='{.status.phase}')" = Succeeded ]
+)" >/dev/null
+  kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=60s >/dev/null 2>&1 ||
+    kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Failed "pod/$name" --timeout=5s >/dev/null 2>&1 || true
+  kubectl -n "$ns" logs "$name" >&2 || true
+  local code
+  code=$(kubectl -n "$ns" get pod "$name" \
+    -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}')
+  echo "${code:-none}"
 }
 
-echo "--- allowed client"
-client allowed '{"sift.io/client": "true"}'
+echo "--- allowed client (labelled, in the service namespace)"
+code=$(client sift allowed '{"sift.io/client": "true"}')
+if [ "$code" != 0 ]; then
+  echo "allowed client failed: curl exit $code" >&2
+  exit 1
+fi
 kubectl -n sift logs allowed | grep -q '"results"'
-echo "--- unlabelled client (must be blocked by NetworkPolicy)"
-if client blocked '{}'; then
-  echo "NetworkPolicy did not block an unlabelled client" >&2
+# The blocked probe runs in a namespace without policies, so only the search pods' ingress policy
+# can stop it (in `sift` itself default-deny egress would block it first and prove nothing).
+# It must have run and timed out connecting (curl 28): a pod that never started, a DNS failure
+# (6) or an HTTP error (22) does not show that the policy blocked anything.
+echo "--- unlabelled client from another namespace (must time out at the ingress policy)"
+kubectl create namespace sift-probe >/dev/null
+code=$(client sift-probe blocked '{}')
+if [ "$code" != 28 ]; then
+  echo "expected the unlabelled client to time out (curl 28), got: $code" >&2
   exit 1
 fi
 echo "kind smoke passed"

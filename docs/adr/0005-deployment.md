@@ -12,19 +12,35 @@ requests/limits, a PodDisruptionBudget and default-deny NetworkPolicy.
 
 ## Decision
 
-- `deploy/k8s/base` holds the Deployment, Service, PDB and NetworkPolicies; overlays set the
-  image (always by digest, through kustomize `images:`) and the `sift-config` ConfigMap.
+- `deploy/k8s/base` holds the Deployment, Service, PDB and NetworkPolicies. The checked-in
+  `overlays/demo` sets only the `sift-config` ConfigMap and still names the image `sift`: it is
+  not deployable on its own. A deployment always adds a parent overlay with an `images:` entry
+  that pins the digest. `deploy/k8s/smoke.sh` generates that overlay from the image it just
+  pushed, and an operator does the same with their registry's digest.
 - The only overlay that is tested is `overlays/demo` (`SIFT_DEMO=true`: hashing encoder over the
   bundled 40-item catalogue, no model downloads). CI builds the image, pushes it to a local
-  registry so a real digest exists, deploys it to kind, and checks rollout, a `/search` call
-  from an allowed client, and that an unlabelled pod is blocked by NetworkPolicy.
+  registry so a real digest exists, deploys it to kind, and checks:
+  - rollout;
+  - a `/search` call from a labelled client in the service namespace returns results;
+  - an unlabelled client in a separate, policy-free namespace runs and times out connecting
+    (curl exit 28).
+
+  The second probe runs outside `sift` so that only the search pods' ingress policy can stop it.
+  A pod that never starts, a DNS failure or an HTTP error fails the test instead of passing it.
+  The check covers that one ingress rule and the client egress rule. It does not cover the
+  monitoring-namespace exception or DNS egress.
 - The namespace enforces the `restricted` Pod Security Standard: non-root UID 10001, read-only
   root filesystem (only `/tmp` is writable, an `emptyDir`), all capabilities dropped,
   `RuntimeDefault` seccomp.
 - Egress: the search pods get DNS only. Labelled client pods in the namespace also get HTTP
-  to the search pods, because default-deny covers their egress too. A production overlay is expected to mount the artifact store (dataset,
-  index, model weights) read-only from a volume rather than download at start-up; that overlay is
-  not part of this repo because nothing here can test it.
+  to the search pods, because default-deny covers their egress too.
+- Ingress from the `monitoring` namespace is allowed on the HTTP port for scraping `/metrics`.
+  NetworkPolicy cannot filter by path, so a workload in that namespace can also call `/search`
+  and `/rerank`. A production overlay should serve metrics on a separate port and narrow this
+  rule to it.
+- A production overlay is expected to mount the artifact store (dataset, index, model weights)
+  read-only from a volume rather than download at start-up. That overlay is not part of this
+  repo because nothing here can test it.
 - Grafana: one dashboard (`deploy/grafana/sift-search.json`) over the service's own Prometheus
   metrics: RED per endpoint, per-stage latency, degraded-response rate, and USE (CPU, RSS, GC)
   from the process/GC collectors.
@@ -36,7 +52,8 @@ requests/limits, a PodDisruptionBudget and default-deny NetworkPolicy.
 - Pushing to a public registry (GHCR) to get a digest: works, but publishes an image on every CI
   run; a throwaway local registry gives the same by-digest path with nothing published.
 - Testing the full model-backed service in kind: needs model downloads and > 2 GB images in CI;
-  the full service is load-tested on Kaggle instead (M6 end-to-end experiment).
+  the full service is to be load-tested on Kaggle instead (the M6 end-to-end experiment,
+  `experiments/m6-e2e-gpu.yaml`; its results note says whether that run has happened).
 
 ## Consequences
 
