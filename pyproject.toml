@@ -157,7 +157,7 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # transformers ships partial annotations (nn.Module.eval, tokenizer constructors are untyped)
-module = ["sift.serving.backends", "sift.serving.onnx_backend", "sift.bootstrap", "tests.tiny_models"]
+module = ["sift.serving.backends", "sift.serving.onnx_backend", "sift.adapters.llm_summariser", "sift.bootstrap", "tests.tiny_models"]
 disallow_untyped_calls = false
 warn_return_any = false
 
