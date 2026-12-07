@@ -176,22 +176,34 @@ def fetch_esci(raw: Path) -> None:
 
 
 def save_results() -> bool:
-    """Copy WORK/results into OUT via a staging dir; a failed copy leaves the last good one."""
+    """Copy WORK/results into OUT via a staging dir; a failed copy leaves the last good one.
+
+    Never raises: a broken output disk must not stop the remaining jobs.
+    """
     staging, final, old = OUT / "results.staging", OUT / "results", OUT / "results.old"
     try:
+        restore_results(final, old)  # an earlier swap may have stopped half-way
         shutil.rmtree(staging, ignore_errors=True)
         shutil.copytree(WORK / "results", staging)
-        shutil.rmtree(old, ignore_errors=True)
-        if final.exists():
+        if final.exists():  # only then is ``old`` redundant
+            shutil.rmtree(old, ignore_errors=True)
             final.rename(old)
         staging.rename(final)
-        shutil.rmtree(old, ignore_errors=True)
     except OSError as exc:
         log(f"copying results failed, keeping the previous copy: {exc!r}")
-        if not final.exists() and old.exists():
-            old.rename(final)
+        try:
+            restore_results(final, old)
+        except OSError as again:
+            log(f"restoring the previous results failed, it stays in {old}: {again!r}")
         return False
+    shutil.rmtree(old, ignore_errors=True)
     return True
+
+
+def restore_results(final: Path, old: Path) -> None:
+    """Put the last good copy back when a swap left only ``results.old``."""
+    if not final.exists() and old.exists():
+        old.rename(final)
 
 
 def main() -> None:
