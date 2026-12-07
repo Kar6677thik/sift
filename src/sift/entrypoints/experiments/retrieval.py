@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from sift.entrypoints.experiments.config import RetrievalExperiment, RetrieverConfig
 
 log = structlog.get_logger()
+RERANK_SUFFIX = "+rerank"
 
 
 def _embeddings(
@@ -44,10 +45,11 @@ def _embeddings(
         fp16=exp.encode_fp16,
     )  # fmt: skip
     store = bootstrap.artifact_store(store_root)
+    fp16 = exp.encode_fp16 and bootstrap.device() == "cuda"  # effective, as the encoder applies it
     # the ordered item IDs, not just their count: judged-only subsets can share a size
     ids_digest = hashlib.sha256("\n".join(cat.ids).encode()).hexdigest()[:16]
     key = {"dataset": dataset_digest, "items": len(cat), "ids": ids_digest,
-           "model": cfg.model, "fp16": exp.encode_fp16}  # fmt: skip
+           "model": cfg.model, "fp16": fp16}  # fmt: skip
     cache = store_root / "embeddings-index.json"
     known: dict[str, str] = {}
     if cache.is_file():
@@ -56,7 +58,7 @@ def _embeddings(
         except json.JSONDecodeError:
             # only a lookup table (one writer per store); the vectors are re-embedded
             log.warning("embeddings.index_unreadable", path=str(cache))
-    tag = f"{dataset_digest}:{ids_digest}:{cfg.model}:fp16={exp.encode_fp16}"
+    tag = f"{dataset_digest}:{ids_digest}:{cfg.model}:fp16={fp16}"
     if tag in known:
         vecs = np.load(store.path("embeddings", known[tag]) / "items.npy")
         return enc, vecs
@@ -129,7 +131,7 @@ def run_experiment(
         for s, qs in splits.items():
             for name in rr.apply_to:
                 t0 = time.perf_counter()
-                new = f"{name}+rerank"
+                new = f"{name}{RERANK_SUFFIX}"
                 runs[s][new] = rerank_run(new, runs[s][name], scorer, texts, qs, rr.depth)
                 timings[f"{new}.{s}.rerank_s"] = time.perf_counter() - t0
 
@@ -149,12 +151,12 @@ def _group_seeds(
     members: dict[str, list[str]] = {}
     out: dict[str, list[dict[str, float | str]]] = {}
     for name, rows_of_run in per_run.items():
-        base, _, suffix = name.partition("+")
-        group = groups.get(base)
+        reranked = name.endswith(RERANK_SUFFIX)
+        group = groups.get(name.removesuffix(RERANK_SUFFIX))
         if group is None:
             out[name] = rows_of_run
         else:
-            members.setdefault(group + (f"+{suffix}" if suffix else ""), []).append(name)
+            members.setdefault(group + (RERANK_SUFFIX if reranked else ""), []).append(name)
     for group, names in members.items():
         rows = []
         for i, first in enumerate(per_run[names[0]]):
@@ -167,6 +169,32 @@ def _group_seeds(
     return out
 
 
+def _seed_spread(
+    split: str, summary: list[dict[str, Any]], groups: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Across-seed mean and standard deviation of each metric, per seed group.
+
+    Training-seed variation, kept apart from the query-sampling CIs in ``pairwise.csv``.
+    """
+    by_group: dict[str, list[dict[str, Any]]] = {}
+    for row in summary:
+        name = str(row["run"])
+        group = groups.get(name.removesuffix(RERANK_SUFFIX))
+        if row["split"] == split and group is not None:
+            key = group + (RERANK_SUFFIX if name.endswith(RERANK_SUFFIX) else "")
+            by_group.setdefault(key, []).append(row)
+    out = []
+    for group, rows in by_group.items():
+        for metric in rows[0]:
+            if metric in {"split", "run", "queries"}:
+                continue
+            vals = np.array([float(r[metric]) for r in rows])
+            out.append({"split": split, "group": group, "metric": metric, "seeds": len(vals),
+                        "mean": float(vals.mean()),
+                        "std": float(vals.std(ddof=1)) if len(vals) > 1 else 0.0})  # fmt: skip
+    return out
+
+
 def _write(
     out: Path, exp: RetrievalExperiment, splits: dict[str, QuerySet],
     runs: dict[str, dict[str, Run]], timings: dict[str, float], groups: dict[str, str],
@@ -175,6 +203,7 @@ def _write(
     summary: list[dict[str, Any]] = []
     pairs: list[dict[str, Any]] = []
     rankings: list[dict[str, Any]] = []
+    spread: list[dict[str, Any]] = []
     for s, qs in splits.items():
         per_run = {}
         for name, run in runs[s].items():
@@ -188,6 +217,7 @@ def _write(
                     for i, item in enumerate(ranking[: exp.keep_top])
                 )
         tested = _group_seeds(per_run, groups)
+        spread.extend(_seed_spread(s, summary, groups))
         pairs.extend(
             {"split": s, **asdict(p)}
             for p in pairwise(tested, exp.metrics, seed=exp.seed, resamples=exp.resamples)
@@ -196,4 +226,5 @@ def _write(
     pd.DataFrame(rankings).to_parquet(out / "rankings.parquet", index=False)
     pd.DataFrame(summary).to_csv(out / "summary.csv", index=False)
     pd.DataFrame(pairs).to_csv(out / "pairwise.csv", index=False)
+    pd.DataFrame(spread).to_csv(out / "seed_spread.csv", index=False)
     write_json(out / "timings.json", timings)

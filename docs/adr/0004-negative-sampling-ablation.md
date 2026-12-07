@@ -27,11 +27,12 @@ filter) on ESCI, where "Irrelevant" labels play the role of seen-but-not-booked.
 - **Fallbacks**: when a strategy's source is empty for a query (no Irrelevant label, nothing left
   after filtering), it samples a random negative; the fallback rate is reported per strategy.
 - **Seeds**: 3 training seeds per strategy. Significance tests use the per-query metric averaged
-  over seeds; seed spread of the mean is reported alongside. Rerank is applied to seed 1 of each
+  over seeds; the across-seed mean and standard deviation of each metric are written to
+  `seed_spread.csv`, separate from the query-bootstrap CIs. Rerank is applied to seed 1 of each
   strategy only (GPU budget), stated in the results.
 - **Evaluation precision**: catalogue embedding and the evaluation cross-encoder run in FP16 on
-  the T4 for every system alike (throughput; ranking differences from FP16 are far below the
-  effects measured).
+  the T4 for every system alike, for throughput. The FP16-vs-FP32 ranking difference is not
+  measured separately here; because every system shares it, it does not favour one strategy.
 
 ## Alternatives
 
@@ -42,3 +43,8 @@ filter) on ESCI, where "Irrelevant" labels play the role of seen-but-not-booked.
 
 - One epoch is a budget choice; results describe that regime, not convergence.
 - The comparison is fair across strategies but not to the base model's original training data.
+- In-batch negatives are not label-aware: another row's positive can be a Substitute or
+  Complement for the current query and still act as its in-batch negative. The no-duplicates
+  sampler only removes repeated texts. Every strategy uses the same in-batch term, so this
+  affects all arms alike; the share of such batch collisions is not yet measured. A
+  label-aware batch sampler or loss mask is the fix if it turns out to matter.

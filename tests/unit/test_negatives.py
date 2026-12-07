@@ -66,3 +66,11 @@ def test_random_negative_gives_up_when_everything_is_judged() -> None:
 def test_deterministic_for_a_seed(seed: int) -> None:
     for s in STRATEGIES:
         assert s.examples(POOL, random.Random(seed)) == s.examples(POOL, random.Random(seed))
+
+
+def test_random_negative_falls_back_to_the_only_eligible_item() -> None:
+    catalogue = [f"i{n}" for n in range(1000)]
+    banned = frozenset(catalogue[:-1])  # 999 of 1000 banned: rejection sampling will fail
+    pool = TrainingPool({"q": ["i0"]}, {"q": banned}, catalogue, {}, {})
+    (ex,) = RandomNegatives().examples(pool, random.Random(0))
+    assert ex.negative == "i999"

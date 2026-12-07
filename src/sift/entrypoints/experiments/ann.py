@@ -29,10 +29,13 @@ PERCENTILES = (50, 95, 99)
 
 
 def ann_recall(found: np.ndarray, truth: np.ndarray) -> float:
-    """Mean |found ∩ truth| / k over queries."""
-    k = truth.shape[1]
-    hits = [len(set(f.tolist()) & set(t.tolist())) for f, t in zip(found, truth, strict=True)]
-    return float(np.mean(hits) / k)
+    """Mean |found ∩ truth| / |truth| over queries; ``-1`` (missing-result padding) is ignored."""
+    scores = []
+    for f, t in zip(found, truth, strict=True):
+        ref = {int(x) for x in t.tolist() if x >= 0}
+        if ref:
+            scores.append(len({int(x) for x in f.tolist() if x >= 0} & ref) / len(ref))
+    return float(np.mean(scores)) if scores else 0.0
 
 
 def run_ann(exp: AnnExperiment, *, dataset_digest: str, store_root: Path, results_root: Path,
@@ -52,7 +55,15 @@ def run_ann(exp: AnnExperiment, *, dataset_digest: str, store_root: Path, result
     embed_s = time.perf_counter() - t0
     qv = enc.encode_queries(queries.texts)
     del enc
-    threads = exp.threads or faiss.omp_get_max_threads()
+    entry_threads = faiss.omp_get_max_threads()
+    try:
+        return _sweep(exp, out, items, qv, exp.threads or entry_threads, embed_s, len(cat))
+    finally:
+        faiss.omp_set_num_threads(entry_threads)  # latency sampling sets 1; don't leak it
+
+
+def _sweep(exp: AnnExperiment, out: Path, items: np.ndarray, qv: np.ndarray, threads: int,
+           embed_s: float, n_items: int) -> Path:  # fmt: skip
 
     flat = FaissIndex.create(IndexSpec("flat"), items.shape[1])
     flat.add(items)
@@ -98,6 +109,6 @@ def run_ann(exp: AnnExperiment, *, dataset_digest: str, store_root: Path, result
         del index
     pd.DataFrame(sweep).to_csv(out / "sweep.csv", index=False)
     pd.DataFrame(builds).to_csv(out / "build.csv", index=False)
-    write_json(out / "timings.json", {"embed_catalogue_s": embed_s, "items": len(cat),
+    write_json(out / "timings.json", {"embed_catalogue_s": embed_s, "items": n_items,
                                       "queries": len(qv)})  # fmt: skip
     return out

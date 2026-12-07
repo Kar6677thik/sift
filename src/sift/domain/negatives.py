@@ -80,8 +80,11 @@ def _random_negative(pool: TrainingPool, q: str, rng: random.Random) -> str:
         c = pool.catalogue[rng.randrange(len(pool.catalogue))]
         if c not in banned:
             return c
-    msg = f"could not sample a random negative for query {q}"
-    raise InvalidInputError(msg)
+    eligible = [c for c in pool.catalogue if c not in banned]  # exact, after rejection fails
+    if not eligible:
+        msg = f"no eligible random negative for query {q}"
+        raise InvalidInputError(msg)
+    return eligible[rng.randrange(len(eligible))]
 
 
 @dataclass(frozen=True)

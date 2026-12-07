@@ -155,7 +155,7 @@ def run_training(
             ]  # fmt: skip
             with store.create("model", {"dataset": dataset_digest, "strategy": name,
                                         "seed": seed, "base": exp.base_model,
-                                        "train": exp.train.model_dump()}) as art:  # fmt: skip
+                                        "config": exp.model_dump(mode="json")}) as art:  # fmt: skip
                 seconds = fine_tune(exp.base_model, triples, art.dir, settings=settings,
                                     seed=seed, device=bootstrap.device())  # fmt: skip
                 _drop_checkpoints(art.dir)
