@@ -125,3 +125,11 @@ def test_fusion_inputs_must_be_declared_earlier() -> None:
     ]}  # fmt: skip
     with pytest.raises(ValidationError, match="declared before"):
         RetrievalExperiment.model_validate(raw)
+
+
+def test_closed_loop_concurrency_must_fit_the_queue() -> None:
+    from sift.entrypoints.experiments.config import ServingExperiment  # noqa: PLC0415
+
+    raw = {"name": "x", "concurrency": 8, "configs": [{"name": "a", "options": {"queue_size": 4}}]}
+    with pytest.raises(ValidationError, match="queue_size 4 < concurrency 8"):
+        ServingExperiment.model_validate(raw)

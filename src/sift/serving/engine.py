@@ -58,6 +58,7 @@ class RerankEngine:
         self._task: asyncio.Task[None] | None = None
         self._carry: _Pending | None = None  # taken from the queue but over the pair limit
         self._stopped = False
+        self._froze = False
 
     def _now(self) -> float:
         return self._clock() if self._clock else asyncio.get_running_loop().time()
@@ -70,7 +71,9 @@ class RerankEngine:
                 self._executor, self.backend.score_groups, list(warmup), self.options
             )
         if self.options.gc_freeze:
+            # the process-wide GC freeze has one owner: run one gc_freeze engine at a time
             freeze_after_warmup()
+            self._froze = True
         if self.options.micro_batch:
             self._queue = asyncio.Queue(maxsize=self.options.queue_size)
             self._task = asyncio.create_task(self._batch_loop(), name="rerank-batcher")
@@ -90,8 +93,9 @@ class RerankEngine:
                 pending.append(self._queue.get_nowait())
         _fail(pending, DependencyUnavailableError("engine stopped"))
         self._executor.shutdown(wait=True)
-        if self.options.gc_freeze:
+        if self._froze:  # only undo a freeze this engine made (warm-up may have failed first)
             unfreeze()
+            self._froze = False
 
     async def score(self, query: str, docs: Sequence[str]) -> list[float]:
         """Scores aligned with ``docs``; raises ``OverloadedError`` when the queue is full."""

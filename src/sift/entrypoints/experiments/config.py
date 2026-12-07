@@ -277,3 +277,13 @@ class ServingExperiment(_Strict):
     hourly_cost_usd: float = 0.0
     hourly_cost_source: str = ""
     configs: list[EngineConfig]
+
+    @model_validator(mode="after")
+    def _queue_holds_closed_loop(self) -> ServingExperiment:
+        """Closed-loop runs must never be shed: a rejected request would leave scores missing."""
+        for cfg in self.configs:
+            size = EngineOptions(**cfg.options).queue_size  # type: ignore[arg-type]
+            if size < self.concurrency:
+                msg = f"{cfg.name}: queue_size {size} < concurrency {self.concurrency}"
+                raise ValueError(msg)
+        return self

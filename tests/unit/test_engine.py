@@ -197,3 +197,19 @@ def test_options_reject_non_integer_counts_and_non_finite_waits() -> None:
         with pytest.raises(ValueError):  # noqa: PT011
             EngineOptions(max_wait_ms=wait)
     EngineOptions(max_wait_ms=0)
+
+
+async def test_failed_warmup_does_not_unfreeze_a_freeze_it_never_made() -> None:
+    engine = RerankEngine(LenBackend(fail=True), EngineOptions(gc_freeze=True))
+    with pytest.raises(RuntimeError):
+        await engine.start(warmup=[("q", ["a"])])
+    before = gc.get_freeze_count()
+    gc.freeze()
+    try:
+        frozen = gc.get_freeze_count()
+        await engine.stop()
+        # untouched (an unfreeze would drop it to ~0; a few objects may be freed meanwhile)
+        assert gc.get_freeze_count() > frozen // 2
+    finally:
+        gc.unfreeze()
+    assert gc.get_freeze_count() <= before
