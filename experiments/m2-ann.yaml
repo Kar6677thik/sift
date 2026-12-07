@@ -1,0 +1,15 @@
+# M2 ANN sweep over the 482k-item catalogue embedded by bge-small (zero-shot, FP16 on GPU).
+# Recall is measured against exact (flat) top-k on the same vectors. Search runs on the CPU
+# of the Kaggle VM (faiss-cpu); batch QPS uses all cores, latency uses one thread.
+name: m2-ann
+seed: 1234
+model: BAAI/bge-small-en-v1.5
+query_prefix: bge
+split: test
+k: 100
+repetitions: 3
+latency_queries: 1000
+indexes:
+  - {kind: flat, sweep: [0]}
+  - {kind: hnsw, hnsw_m: 32, ef_construction: 200, sweep: [16, 32, 64, 128, 256, 512]}
+  - {kind: ivfpq, nlist: 2048, pq_m: 48, pq_bits: 8, sweep: [1, 4, 16, 32, 64, 128, 256]}
