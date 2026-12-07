@@ -56,6 +56,8 @@ class RerankEngine:
         self._queue: asyncio.Queue[_Pending] | None = None
         self._in_flight = 0
         self._task: asyncio.Task[None] | None = None
+        self._carry: _Pending | None = None  # taken from the queue but over the pair limit
+        self._stopped = False
 
     def _now(self) -> float:
         return self._clock() if self._clock else asyncio.get_running_loop().time()
@@ -75,16 +77,18 @@ class RerankEngine:
 
     async def stop(self) -> None:
         """Stop the batcher, fail queued requests, release the worker, undo the GC freeze."""
+        self._stopped = True  # score() rejects new requests from here on
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
+        pending = [self._carry] if self._carry is not None else []
+        self._carry = None
         if self._queue is not None:
             while not self._queue.empty():
-                p = self._queue.get_nowait()
-                if not p.future.done():
-                    p.future.set_exception(DependencyUnavailableError("engine stopped"))
+                pending.append(self._queue.get_nowait())
+        _fail(pending, DependencyUnavailableError("engine stopped"))
         self._executor.shutdown(wait=True)
         if self.options.gc_freeze:
             unfreeze()
@@ -96,17 +100,21 @@ class RerankEngine:
             raise InvalidInputError(msg)
         if not docs:
             return []
+        if self._stopped:
+            msg = "engine stopped"
+            raise DependencyUnavailableError(msg)
         if self._queue is None:
             if self._in_flight >= self.options.queue_size:
                 msg = "rerank queue is full"
                 raise OverloadedError(msg)
             self._in_flight += 1
-            try:
-                result = await asyncio.get_running_loop().run_in_executor(
-                    self._executor, self._run, [(query, list(docs))]
-                )
-            finally:
-                self._in_flight -= 1
+            work = asyncio.get_running_loop().run_in_executor(
+                self._executor, self._run, [(query, list(docs))]
+            )
+            # released when the executor finishes, not when a caller gives up: cancelled
+            # callers must not let more work pile up than ``queue_size`` admits
+            work.add_done_callback(self._release)
+            result = await asyncio.shield(work)
             return result[0]
         future: asyncio.Future[list[float]] = asyncio.get_running_loop().create_future()
         try:
@@ -115,6 +123,9 @@ class RerankEngine:
             msg = "rerank queue is full"
             raise OverloadedError(msg) from exc
         return await future
+
+    def _release(self, _: object) -> None:
+        self._in_flight -= 1
 
     def _run(self, groups: Sequence[Group]) -> list[list[float]]:
         self.stats.batches += 1
@@ -126,30 +137,43 @@ class RerankEngine:
     async def _batch_loop(self) -> None:
         assert self._queue is not None  # noqa: S101 - set in start()
         loop = asyncio.get_running_loop()
+        limit = self.options.max_batch_pairs
         while True:
-            first = await self._queue.get()
-            batch = [first]
-            pairs = len(first.docs)
-            deadline = self._now() + self.options.max_wait_ms / 1e3
-            while pairs < self.options.max_batch_pairs:
-                timeout = deadline - self._now()
-                if timeout <= 0:
-                    break
-                try:
-                    nxt = await asyncio.wait_for(self._queue.get(), timeout)
-                except TimeoutError:
-                    break
-                batch.append(nxt)
-                pairs += len(nxt.docs)
+            batch: list[_Pending] = []
             try:
+                first = self._carry or await self._queue.get()
+                self._carry = None
+                batch.append(first)
+                pairs = len(first.docs)  # a single request above the limit runs alone
+                deadline = self._now() + self.options.max_wait_ms / 1e3
+                while pairs < limit:
+                    timeout = deadline - self._now()
+                    if timeout <= 0:
+                        break
+                    try:
+                        nxt = await asyncio.wait_for(self._queue.get(), timeout)
+                    except TimeoutError:
+                        break
+                    if pairs + len(nxt.docs) > limit:
+                        self._carry = nxt  # first in the next batch, so order is kept
+                        break
+                    batch.append(nxt)
+                    pairs += len(nxt.docs)
                 results = await loop.run_in_executor(
                     self._executor, self._run, [(p.query, list(p.docs)) for p in batch]
                 )
+            except asyncio.CancelledError:
+                _fail(batch, DependencyUnavailableError("engine stopped"))
+                raise
             except Exception as exc:  # noqa: BLE001 - propagated to every waiting caller
-                for p in batch:
-                    if not p.future.done():
-                        p.future.set_exception(exc)
+                _fail(batch, exc)
                 continue
             for p, r in zip(batch, results, strict=True):
                 if not p.future.done():
                     p.future.set_result(r)
+
+
+def _fail(pending: Sequence[_Pending], exc: BaseException) -> None:
+    for p in pending:
+        if not p.future.done():
+            p.future.set_exception(exc)

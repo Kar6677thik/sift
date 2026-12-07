@@ -5,7 +5,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from sift.domain.errors import InvalidInputError, OverloadedError
+from sift.domain.errors import DependencyUnavailableError, InvalidInputError, OverloadedError
 from sift.serving.backends import Group
 from sift.serving.engine import RerankEngine
 from sift.serving.gc_monitor import GcMonitor
@@ -120,3 +120,55 @@ async def test_direct_mode_is_bounded_too() -> None:
     gate.set()
     assert await first == [1.0]
     await engine.stop()
+
+
+MICRO = EngineOptions(forward_batch=8, micro_batch=True, max_batch_pairs=4, max_wait_ms=50)
+
+
+async def test_a_request_that_would_exceed_the_pair_limit_waits_for_the_next_batch() -> None:
+    backend = LenBackend()
+    engine = RerankEngine(backend, MICRO)
+    await engine.start()
+    got = await asyncio.gather(*(engine.score("q", ["a", "bb", "ccc"]) for _ in range(2)))
+    await engine.stop()
+    assert got == [[1.0, 2.0, 3.0]] * 2
+    assert [sum(len(d) for _, d in call) for call in backend.calls] == [3, 3]
+
+
+async def test_stop_fails_held_requests_and_rejects_new_ones() -> None:
+    gate = threading.Event()
+    engine = RerankEngine(LenBackend(gate), MICRO)
+    await engine.start()
+    held = asyncio.create_task(engine.score("q", ["a"]))
+    await asyncio.sleep(0.1)  # the batcher has taken it and is blocked in the backend
+    stopping = asyncio.create_task(engine.stop())
+    await asyncio.sleep(0.05)
+    gate.set()
+    await stopping
+    with pytest.raises(DependencyUnavailableError):
+        await held
+    with pytest.raises(DependencyUnavailableError):
+        await engine.score("q", ["a"])
+
+
+async def test_cancelled_callers_keep_admission_until_the_work_finishes() -> None:
+    gate = threading.Event()
+    engine = RerankEngine(LenBackend(gate), EngineOptions(queue_size=1))
+    await engine.start()
+    first = asyncio.create_task(engine.score("q", ["a"]))
+    await asyncio.sleep(0.05)
+    first.cancel()
+    await asyncio.sleep(0.01)
+    with pytest.raises(OverloadedError):  # the cancelled call is still running in the worker
+        await engine.score("q", ["b"])
+    gate.set()
+    await asyncio.sleep(0.1)
+    assert await engine.score("q", ["b"]) == [1.0]
+    await engine.stop()
+
+
+def test_options_reject_values_that_change_behaviour() -> None:
+    for bad in ({"queue_size": 0}, {"forward_batch": 0}, {"max_wait_ms": -1.0},
+                {"prefix_kv": True}):  # fmt: skip
+        with pytest.raises(ValueError):  # noqa: PT011
+            EngineOptions(**bad)

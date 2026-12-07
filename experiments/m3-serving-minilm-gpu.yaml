@@ -1,6 +1,9 @@
 # M3 serving ablation: MiniLM-L6 cross-encoder on the T4 (FP32), ESCI dev Task-1 requests.
-# Cumulative rows first (each adds one optimisation), then leave-one-out rows from the full
-# stack (each removes one), then an FP16 model-compression row.
+# Three views of the same toggles (design.md F7): cumulative rows (each adds one optimisation),
+# isolated rows (batched forward plus exactly one other optimisation, compared with
+# +batched-forward; batching is a precondition for the others to matter), and leave-one-out
+# rows from the full stack (each removes one). Then an FP16 model-compression row.
+# (+batch-tokenize is already batched forward plus batch tokenisation alone.)
 name: m3-serving-minilm-gpu
 seed: 1234
 backend: {kind: cross-encoder, model: cross-encoder/ms-marco-MiniLM-L-6-v2, dtype: fp32, max_length: 256}
@@ -23,6 +26,9 @@ configs:
   - {name: +micro-batch, options: {forward_batch: 64, batch_tokenize: true, micro_batch: true, max_batch_pairs: 256, max_wait_ms: 5}}
   - {name: +length-buckets, options: {forward_batch: 64, batch_tokenize: true, micro_batch: true, max_batch_pairs: 256, max_wait_ms: 5, length_buckets: true}}
   - {name: +gc-freeze, options: {forward_batch: 64, batch_tokenize: true, micro_batch: true, max_batch_pairs: 256, max_wait_ms: 5, length_buckets: true, gc_freeze: true}}
+  - {name: only-micro-batch, options: {forward_batch: 64, micro_batch: true, max_batch_pairs: 256, max_wait_ms: 5}}
+  - {name: only-length-buckets, options: {forward_batch: 64, length_buckets: true}}
+  - {name: only-gc-freeze, options: {forward_batch: 64, gc_freeze: true}}
   - {name: full-minus-batch-tokenize, options: {forward_batch: 64, micro_batch: true, max_batch_pairs: 256, max_wait_ms: 5, length_buckets: true, gc_freeze: true}}
   - {name: full-minus-micro-batch, options: {forward_batch: 64, batch_tokenize: true, length_buckets: true, gc_freeze: true}}
   - {name: full-minus-length-buckets, options: {forward_batch: 64, batch_tokenize: true, micro_batch: true, max_batch_pairs: 256, max_wait_ms: 5, gc_freeze: true}}

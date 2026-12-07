@@ -93,6 +93,10 @@ async def open_loop(
         if delay > 0:
             await asyncio.sleep(delay)
         tasks.append(asyncio.create_task(one(i, float(at))))
+    # the observation window is the full schedule, even if the last arrival is early
+    remaining = start + duration_s - time.perf_counter()
+    if remaining > 0:
+        await asyncio.sleep(remaining)
     await asyncio.gather(*tasks)
     result.wall_s = time.perf_counter() - start
     return result

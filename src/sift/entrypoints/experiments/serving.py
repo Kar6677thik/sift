@@ -60,6 +60,12 @@ def _ndcg(scores: dict[int, list[float]], item_ids: list[list[str]], qs: QuerySe
     return out
 
 
+def _effective_dtype(b: BackendConfig) -> str:
+    """What actually ran: FP16 falls back to FP32 off the GPU (``bootstrap.serving_backend``)."""
+    on_gpu = b.device != "cpu" and bootstrap.device() == "cuda"
+    return "fp16" if b.dtype == "fp16" and on_gpu else "fp32"
+
+
 def _backend_key(b: BackendConfig) -> str:
     return b.model_dump_json()
 
@@ -157,7 +163,7 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
         quality[cfg.name] = _ndcg(scores, item_ids, qs, qids)
         b = cfg.backend or exp.backend
         thr_rows.extend({"config": cfg.name, "options": opts.label(), "model": b.model,
-                         "dtype": b.dtype, **r} for r in rows)  # fmt: skip
+                         "dtype": _effective_dtype(b), **r} for r in rows)  # fmt: skip
 
     thr = pd.DataFrame(thr_rows)
     med: dict[str, float] = {

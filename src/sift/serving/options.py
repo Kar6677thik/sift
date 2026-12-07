@@ -29,6 +29,20 @@ class EngineOptions:
     gc_freeze: bool = False
     queue_size: int = 1024
 
+    def __post_init__(self) -> None:
+        """Reject values that would silently change behaviour (a YAML typo reaches here)."""
+        if self.forward_batch < 1 or self.max_batch_pairs < 1 or self.queue_size < 1:
+            msg = "forward_batch, max_batch_pairs and queue_size must be >= 1"
+            raise ValueError(msg)  # queue_size 0 would make asyncio.Queue unbounded
+        if self.max_wait_ms < 0:
+            msg = "max_wait_ms must be >= 0"
+            raise ValueError(msg)
+        if self.prefix_kv and not self.single_forward:
+            # the prefix path always reads logits from one forward pass, so this row would be
+            # the same scoring mode as single_forward + prefix_kv under a different label
+            msg = "prefix_kv requires single_forward"
+            raise ValueError(msg)
+
     def label(self) -> str:
         """Compact description for result rows."""
         on = [
