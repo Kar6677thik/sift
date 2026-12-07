@@ -66,4 +66,3 @@ def test_shared_prefix_is_a_true_prefix(tok) -> None:  # type: ignore[no-untyped
 def test_label() -> None:
     assert NAIVE.label() == "fb1"
     assert EngineOptions(forward_batch=8, gc_freeze=True).label() == "fb8+gc-freeze"
-
