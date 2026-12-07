@@ -6,6 +6,7 @@ Pushed by ``deploy/kaggle/push.py``, which fills in ``JOBS`` and ``COMMIT``. Eac
 ``/kaggle/working`` (raw results with manifests, runner log).
 """
 
+import collections
 import hashlib
 import os
 import random
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 from pathlib import Path
 from typing import IO
@@ -28,6 +30,9 @@ WORK = Path("/tmp/sift")
 VENV = Path("/tmp/venv")
 OUT = Path("/kaggle/working")
 LOG = OUT / "runner.log"
+TAIL_LINES = 2000  # output lines kept in memory per stream (the log has everything)
+DIGEST_LEN = 16
+HEX = set("0123456789abcdef")
 MAX_SOURCE_BYTES = 64 * 1024 * 1024  # the source tree is ~1 MB; refuse anything absurd
 ESCI_COMMIT = "7916cdf6ab75a462e77f20ab40428a10923998d5"
 ESCI = {
@@ -55,13 +60,38 @@ def append_log(text: str) -> None:
 
 def sh(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
        check: bool = True) -> subprocess.CompletedProcess[str]:  # fmt: skip
+    """Run ``cmd``, streaming its output into the log line by line.
+
+    Streaming (not capture-then-write) means a kernel stopped by Kaggle's time limit still
+    leaves the progress it made in ``runner.log``.
+    """
     log("$ " + " ".join(cmd))
-    done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
-    append_log(done.stdout[-20000:] + done.stderr[-20000:] + "\n")
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, bufsize=1)  # fmt: skip
+    out: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
+    err: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
+    readers = [threading.Thread(target=_pump, args=(proc.stdout, out)),
+               threading.Thread(target=_pump, args=(proc.stderr, err))]  # fmt: skip
+    for t in readers:
+        t.start()
+    returncode = proc.wait()
+    for t in readers:
+        t.join()
+    done = subprocess.CompletedProcess(cmd, returncode, "".join(out), "".join(err))
+    append_log("\n")
     if check and done.returncode != 0:
         log(f"FAILED ({done.returncode}): {done.stderr[-3000:]}")
         raise SystemExit(done.returncode)
     return done
+
+
+def _pump(pipe: "IO[str] | None", tail: "collections.deque[str]") -> None:
+    """Copy one pipe into the log as lines arrive, keeping the last lines for the caller."""
+    if pipe is None:
+        return
+    for line in pipe:
+        append_log(line)
+        tail.append(line)
 
 
 def check_source() -> Path:
@@ -266,7 +296,11 @@ def main() -> None:
     fetch_esci(raw)
     sift = str(VENV / "bin" / "sift")
     done = sh([sift, "prepare", "--raw-dir", str(raw)], cwd=WORK, env=env)
-    dataset = done.stdout.strip().splitlines()[-1]
+    digests = [w for w in done.stdout.split() if len(w) == DIGEST_LEN and set(w) <= HEX]
+    if not digests:
+        log("prepare printed no dataset digest")
+        raise SystemExit(1)
+    dataset = digests[-1]
     log(f"dataset {dataset}")
     failures = 0
     for job in JOBS:
