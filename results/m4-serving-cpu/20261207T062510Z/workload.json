@@ -1,0 +1,7 @@
+{
+  "hourly_cost_source": "assumption: GCP us-central1 on-demand list price of n1-standard-4 (4 vCPU) $0.19/h",
+  "hourly_cost_usd": 0.19,
+  "items": 6231,
+  "mean_items_per_request": 20.77,
+  "requests": 300
+}
