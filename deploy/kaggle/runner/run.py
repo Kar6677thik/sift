@@ -17,6 +17,7 @@ from pathlib import Path
 
 JOBS: list[str] = []  # filled in by push.py
 COMMIT = ""  # filled in by push.py
+SOURCE_DIGEST = ""  # filled in by push.py: tree digest of the published archive
 UV = "uv==0.13.7"
 TORCH_INDEX = "https://download.pytorch.org/whl/cu132"
 INPUT = Path("/kaggle/input")
@@ -60,6 +61,28 @@ def check_source() -> Path:
         log(f"source dataset is {markers or 'unmarked'}, expected one commit-{COMMIT}.txt")
         raise SystemExit(1)
     return found[0].parent
+
+
+def tree_digest(files: list[tuple[str, bytes]]) -> str:
+    """sha256 over (path, sha256(content)) of every file, in path order.
+
+    Identical in ``push.py`` and ``runner/run.py`` (the runner cannot import Sift before it is
+    installed), so the runner can verify exactly what was published.
+    """
+    h = hashlib.sha256()
+    for rel, data in sorted(files):
+        h.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
+    return h.hexdigest()
+
+
+def verify_source() -> None:
+    files = [
+        (p.relative_to(WORK).as_posix(), p.read_bytes()) for p in WORK.rglob("*") if p.is_file()
+    ]
+    got = tree_digest(files)
+    if got != SOURCE_DIGEST:
+        log(f"source tree digest {got} does not match the published {SOURCE_DIGEST}")
+        raise SystemExit(1)
 
 
 def unpack_source(base: Path) -> None:
@@ -113,6 +136,7 @@ def fetch_esci(raw: Path) -> None:
 def main() -> None:
     LOG.write_text("")
     unpack_source(check_source())
+    verify_source()
     py = install()
     env = os.environ | {
         "SIFT_COMMIT": COMMIT,

@@ -9,15 +9,18 @@ Usage::
 2. Wait until Kaggle lists that version (a kernel pushed earlier can mount a stale version).
 3. ``deploy/kaggle/runner/run.py`` is rendered with the commit and job list and pushed as the
    private script kernel ``<user>/sift-runner`` (GPU T4, internet on). The runner refuses to
-   start if the mounted marker names a different commit.
+   start if the mounted marker names a different commit or the unpacked tree's digest differs
+   from the one computed here from the archive.
 
 Refuses to run with uncommitted changes, so every result traces to a commit (ADR-0002).
 """
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -60,7 +63,30 @@ def dataset_files(user: str) -> set[str]:
             return names
 
 
-def publish_source(user: str, commit: str, work: Path) -> None:
+def tree_digest(files: list[tuple[str, bytes]]) -> str:
+    """sha256 over (path, sha256(content)) of every file, in path order.
+
+    Identical in ``push.py`` and ``runner/run.py`` (the runner cannot import Sift before it is
+    installed), so the runner can verify exactly what was published.
+    """
+    h = hashlib.sha256()
+    for rel, data in sorted(files):
+        h.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
+    return h.hexdigest()
+
+
+def archive_digest(tarball: Path) -> str:
+    """Tree digest of the regular files in a ``git archive`` tarball."""
+    with tarfile.open(tarball) as tar:
+        files = []
+        for m in tar.getmembers():
+            f = tar.extractfile(m) if m.isfile() else None
+            if f is not None:
+                files.append((m.name, f.read()))
+    return tree_digest(files)
+
+
+def publish_source(user: str, commit: str, work: Path) -> str:
     data = work / "dataset"
     data.mkdir()
     subprocess.run(
@@ -69,6 +95,7 @@ def publish_source(user: str, commit: str, work: Path) -> None:
     )  # fmt: skip
     meta = {"title": "sift-src", "id": f"{user}/sift-src", "licenses": [{"name": "other"}]}
     (data / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+    digest = archive_digest(data / "sift-src.tar.gz")
     (data / f"commit-{commit}.txt").write_text(f"{commit}\n", encoding="utf-8")
     exists = subprocess.run(
         [*KAGGLE, "datasets", "status", f"{user}/sift-src"], check=False, capture_output=True
@@ -82,18 +109,20 @@ def publish_source(user: str, commit: str, work: Path) -> None:
     while time.monotonic() < deadline:
         if marker in dataset_files(user):
             print(f"dataset version for {commit[:7]} is ready")
-            return
+            return digest
         time.sleep(DATASET_POLL_S)
     msg = f"dataset version for {commit} not listed after {DATASET_READY_TIMEOUT_S}s"
     raise SystemExit(msg)
 
 
-def push_runner(user: str, commit: str, jobs: list[str], work: Path, *, gpu: bool) -> None:
+def push_runner(user: str, commit: str, digest: str, jobs: list[str], work: Path, *,  # noqa: PLR0913
+                gpu: bool) -> None:  # fmt: skip
     kernel = work / "kernel"
     kernel.mkdir()
     source = (ROOT / "deploy" / "kaggle" / "runner" / "run.py").read_text(encoding="utf-8")
     source = source.replace("JOBS: list[str] = []", f"JOBS: list[str] = {jobs!r}")
     source = source.replace('COMMIT = ""', f'COMMIT = "{commit}"')
+    source = source.replace('SOURCE_DIGEST = ""', f'SOURCE_DIGEST = "{digest}"')
     (kernel / "run.py").write_text(source, encoding="utf-8")
     meta = {
         "id": f"{user}/sift-runner",
@@ -125,8 +154,8 @@ def main() -> None:
     commit = git("rev-parse", "HEAD").strip()
     work = Path(tempfile.mkdtemp(prefix="sift-kaggle-"))
     try:
-        publish_source(args.user, commit, work)
-        push_runner(args.user, commit, args.jobs, work, gpu=not args.cpu)
+        digest = publish_source(args.user, commit, work)
+        push_runner(args.user, commit, digest, args.jobs, work, gpu=not args.cpu)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

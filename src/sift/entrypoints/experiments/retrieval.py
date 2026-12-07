@@ -6,6 +6,7 @@ optionally reranks, evaluates per query, runs paired significance tests and writ
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from dataclasses import asdict
@@ -40,7 +41,9 @@ def _embeddings(
     assert cfg.model is not None  # noqa: S101 - validated by the caller
     enc = bootstrap.encoder(cfg.model, query_prefix=cfg.query_prefix, batch_size=exp.encode_batch)
     store = bootstrap.artifact_store(store_root)
-    key = {"dataset": dataset_digest, "items": len(cat), "model": cfg.model}
+    # the ordered item IDs, not just their count: judged-only subsets can share a size
+    ids_digest = hashlib.sha256("\n".join(cat.ids).encode()).hexdigest()[:16]
+    key = {"dataset": dataset_digest, "items": len(cat), "ids": ids_digest, "model": cfg.model}
     cache = store_root / "embeddings-index.json"
     known: dict[str, str] = {}
     if cache.is_file():
@@ -49,7 +52,7 @@ def _embeddings(
         except json.JSONDecodeError:
             # only a lookup table (one writer per store); the vectors are re-embedded
             log.warning("embeddings.index_unreadable", path=str(cache))
-    tag = f"{dataset_digest}:{len(cat)}:{cfg.model}"
+    tag = f"{dataset_digest}:{ids_digest}:{cfg.model}"
     if tag in known:
         vecs = np.load(store.path("embeddings", known[tag]) / "items.npy")
         return enc, vecs
