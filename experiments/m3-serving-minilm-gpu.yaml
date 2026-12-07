@@ -1,7 +1,8 @@
 # M3 serving ablation: MiniLM-L6 cross-encoder on the T4 (FP32), ESCI dev Task-1 requests.
 # Three views of the same toggles (design.md F7): cumulative rows (each adds one optimisation),
 # isolated rows (batched forward plus exactly one other optimisation, compared with
-# +batched-forward; batching is a precondition for the others to matter), and leave-one-out
+# +batched-forward, the batched reference the full stack builds on; gc-freeze would also act
+# unbatched, but one reference keeps the rows comparable), and leave-one-out
 # rows from the full stack (each removes one). Then an FP16 model-compression row.
 # (+batch-tokenize is already batched forward plus batch tokenisation alone.)
 name: m3-serving-minilm-gpu
