@@ -111,7 +111,11 @@ def unpack_source(base: Path) -> None:
     if tarballs:
         _too_big(tarballs[:1])
         with tarfile.open(tarballs[0]) as tar:
-            if sum(m.size for m in tar.getmembers()) > MAX_SOURCE_BYTES:
+            members = tar.getmembers()
+            if any(m.issym() or m.islnk() for m in members):
+                log("source archive contains links; refusing (the published tree has none)")
+                raise SystemExit(1)
+            if sum(m.size for m in members) > MAX_SOURCE_BYTES:
                 log("source archive expands past the size budget")
                 raise SystemExit(1)
             tar.extractall(WORK, filter="data")
@@ -122,7 +126,11 @@ def unpack_source(base: Path) -> None:
     if not roots:
         log(f"no Sift source under {INPUT}")
         raise SystemExit(1)
-    _too_big(list(roots[0].rglob("*")))
+    tree = list(roots[0].rglob("*"))
+    if any(p.is_symlink() for p in tree):
+        log("source tree contains symlinks; refusing (the published tree has none)")
+        raise SystemExit(1)
+    _too_big(tree)
     shutil.copytree(roots[0], WORK, dirs_exist_ok=True)
 
 

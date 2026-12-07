@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.parquet binary
 *.png binary
+
+# committed raw results are not part of the source shipped to Kaggle (deploy/kaggle/push.py)
+results/** export-ignore
