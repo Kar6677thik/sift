@@ -31,6 +31,7 @@ dependencies = [
     "uvicorn[standard]==0.55.0",
     "datasets==5.2.0",
     "accelerate==1.16.0",
+    "pystemmer==3.1.0",
 ]
 
 [project.scripts]
@@ -97,6 +98,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/sift/entrypoints/cli.py" = ["PLR0913", "PLR0917", "FBT001", "FBT002", "B008"]  # CLI options
+"src/sift/application/ports.py" = ["D102"]  # protocol members are documented by the class
+"src/sift/application/retrieve.py" = ["PLR0913", "PLR0917", "D102"]  # use cases take their ports
+"src/sift/entrypoints/experiments/**" = ["PLR0913", "PLR0917", "C901"]  # experiment wiring
 "analysis/**" = ["INP001", "T201"]  # standalone scripts
 "deploy/**" = ["INP001"]
 "deploy/kaggle/**" = [  # notebook scripts run once on a throwaway VM
@@ -104,6 +108,8 @@ ignore = [
     "PLR2004", "E501", "FBT001", "FBT002", "SIM115", "PTH123", "C901",
 ]
 "tests/**" = [
+    "D102",    # fakes implement documented ports
+    "TC",      # tests import freely
     "INP001",  # tests are imported via pytest's importlib mode, not as packages
     "S101",    # assert is the point of a test
     "D",       # test names are the documentation
@@ -116,6 +122,9 @@ ignore = [
     "ARG001",  # fixtures and protocol-shaped fakes take unused args
     "ARG002",
 ]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "sift.entrypoints.experiments.config._Strict"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["sift", "tests", "analysis"]
@@ -137,7 +146,8 @@ explicit_package_bases = true
 [[tool.mypy.overrides]]
 # third-party ML libraries without (complete) type information
 module = ["faiss.*", "bm25s.*", "sentence_transformers.*", "transformers.*", "onnxruntime.*",
-          "datasets.*", "scipy.*", "matplotlib.*", "onnx.*", "accelerate.*"]
+          "datasets.*", "scipy.*", "matplotlib.*", "onnx.*", "accelerate.*",
+          "pyarrow.*", "Stemmer.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
