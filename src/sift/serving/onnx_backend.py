@@ -6,6 +6,7 @@ on CPUs with VNNI/AVX-512 the int8 GEMMs are faster than FP32 (Jacob et al., 201
 
 from __future__ import annotations
 
+import hashlib
 import warnings
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ from onnxruntime.quantization import QuantType, quantize_dynamic
 from sift.serving.backends import CrossEncoderBackend
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from transformers import PreTrainedModel, PreTrainedTokenizerBase
@@ -25,18 +27,43 @@ OPSET = 17
 INPUTS = ("input_ids", "attention_mask", "token_type_ids")
 
 
+def onnx_cache_key(model: str, config_json: str) -> str:
+    """Readable slug plus a digest of everything that shapes the exported graph.
+
+    The slug alone collides (``a/b--c`` vs ``a--b/c``) and survives a changed checkpoint.
+    """
+    import transformers  # noqa: PLC0415
+
+    parts = (model, config_json, transformers.__version__, torch.__version__, str(OPSET))
+    digest = hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+    return f"{model.replace('/', '--')}.{digest}"
+
+
+def publish_atomically(dst: Path, write: Callable[[Path], object]) -> None:
+    """Write to a sibling temp file and rename, so a crash never leaves a truncated model."""
+    tmp = dst.with_name(f".{dst.name}.tmp")
+    tmp.unlink(missing_ok=True)
+    try:
+        write(tmp)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def export(model: PreTrainedModel, tokenizer: PreTrainedTokenizerBase, path: Path) -> None:
     """Export a sequence-classification model with dynamic batch and sequence axes."""
     model = model.eval().to("cpu")
     sample = tokenizer(["a query"], ["a document"], return_tensors="pt")
-    args = tuple(sample[name] for name in INPUTS)
-    axes = {name: {0: "batch", 1: "sequence"} for name in INPUTS} | {"logits": {0: "batch"}}
+    # Only what this tokenizer emits: RoBERTa-style models have no token_type_ids.
+    names = [name for name in INPUTS if name in sample]
+    args = tuple(sample[name] for name in names)
+    axes = {name: {0: "batch", 1: "sequence"} for name in names} | {"logits": {0: "batch"}}
     # The TorchScript exporter is deprecated but still shipped; the torch.export-based one needs
     # the extra ``onnxscript`` dependency for no benefit on a static BERT graph.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # also TracerWarnings from shape checks while tracing
         torch.onnx.export(
-            model, args, str(path), input_names=list(INPUTS), output_names=["logits"],
+            model, args, str(path), input_names=names, output_names=["logits"],
             dynamic_axes=axes, opset_version=OPSET, dynamo=False,
         )  # fmt: skip
 
@@ -64,12 +91,13 @@ class OnnxCrossEncoderBackend(CrossEncoderBackend):
         self._session = ort.InferenceSession(
             str(path), sess_options=opts, providers=["CPUExecutionProvider"]
         )
+        self._inputs = [i.name for i in self._session.get_inputs()]
         self._tok = tokenizer
         self._device = "cpu"
         self._max_length = max_length
         self.name = name
 
     def _logits(self, enc: Any) -> torch.Tensor:  # noqa: ANN401 - tokenizer BatchEncoding
-        feed = {name: np.asarray(enc[name], dtype=np.int64) for name in INPUTS}
+        feed = {name: np.asarray(enc[name], dtype=np.int64) for name in self._inputs}
         (logits,) = self._session.run(["logits"], feed)
         return torch.from_numpy(np.asarray(logits)[:, 0])

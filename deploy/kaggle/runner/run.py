@@ -167,6 +167,25 @@ def fetch_esci(raw: Path) -> None:
     log("ESCI files verified")
 
 
+def save_results() -> bool:
+    """Copy WORK/results into OUT via a staging dir; a failed copy leaves the last good one."""
+    staging, final, old = OUT / "results.staging", OUT / "results", OUT / "results.old"
+    try:
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.copytree(WORK / "results", staging)
+        shutil.rmtree(old, ignore_errors=True)
+        if final.exists():
+            final.rename(old)
+        staging.rename(final)
+        shutil.rmtree(old, ignore_errors=True)
+    except OSError as exc:
+        log(f"copying results failed, keeping the previous copy: {exc!r}")
+        if not final.exists() and old.exists():
+            old.rename(final)
+        return False
+    return True
+
+
 def main() -> None:
     LOG.write_text("")
     unpack_source(check_source())
@@ -198,7 +217,7 @@ def main() -> None:
         failures += r.returncode != 0
         log(f"job {job!r} exit {r.returncode} in {time.time() - t0:.0f}s")
         if (WORK / "results").is_dir():  # after every job: a later timeout keeps earlier results
-            shutil.copytree(WORK / "results", OUT / "results", dirs_exist_ok=True)
+            failures += not save_results()
     log(f"done, {failures} failed job(s)")
     if failures:
         raise SystemExit(1)  # results are already copied; the kernel status must still show it

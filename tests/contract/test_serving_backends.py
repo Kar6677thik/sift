@@ -1,10 +1,19 @@
 """Every optimisation scores the same token sequences: results must match the naive path."""
 
+import copy
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from sift.serving.backends import CrossEncoderBackend, YesNoLlmBackend
-from sift.serving.onnx_backend import OnnxCrossEncoderBackend, export, quantize_int8
+from sift.serving.onnx_backend import (
+    OnnxCrossEncoderBackend,
+    export,
+    onnx_cache_key,
+    publish_atomically,
+    quantize_int8,
+)
 from sift.serving.options import EngineOptions
 from tests import tiny_models
 
@@ -84,3 +93,36 @@ def test_onnx_backend_matches_torch(tok, tmp_path) -> None:  # type: ignore[no-u
     assert np.isfinite([x for s in q for x in s]).all()
     # int8 quality is measured on the real model in the benchmark; here only the mechanics
     assert (tmp_path / "m.int8.onnx").stat().st_size < (tmp_path / "m.onnx").stat().st_size
+
+
+def test_onnx_export_without_token_type_ids(tok, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    roberta_like = copy.deepcopy(tok)
+    roberta_like.model_input_names = ["input_ids", "attention_mask"]
+    model = tiny_models.cross_encoder(len(tok))
+    export(model, roberta_like, tmp_path / "m.onnx")
+    opts = EngineOptions(forward_batch=4, batch_tokenize=True)
+    expected = CrossEncoderBackend(model, roberta_like, device="cpu").score_groups(GROUPS, opts)
+    got = OnnxCrossEncoderBackend(tmp_path / "m.onnx", roberta_like).score_groups(GROUPS, opts)
+    for a, b in zip(expected, got, strict=True):
+        np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-4)
+
+
+def test_onnx_cache_key_separates_colliding_slugs_and_configs() -> None:
+    keys = {onnx_cache_key("a/b--c", "{}"), onnx_cache_key("a--b/c", "{}")}
+    keys.add(onnx_cache_key("a/b--c", '{"layers": 2}'))
+    assert len(keys) == 3
+
+
+def test_publish_atomically_leaves_nothing_on_failure(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    dst = tmp_path / "m.onnx"
+
+    def broken(tmp: Path) -> None:
+        tmp.write_bytes(b"half")
+        raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        publish_atomically(dst, broken)
+    assert list(tmp_path.iterdir()) == []
+    publish_atomically(dst, lambda tmp: tmp.write_bytes(b"ok"))
+    assert dst.read_bytes() == b"ok"
+    assert list(tmp_path.iterdir()) == [dst]
