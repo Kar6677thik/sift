@@ -225,11 +225,20 @@ class AnnExperiment(_Strict):
 class BackendConfig(_Strict):
     """Reranker model behind the engine."""
 
-    kind: Literal["cross-encoder", "yes-no-llm"] = "cross-encoder"
+    kind: Literal["cross-encoder", "yes-no-llm", "onnx-cross-encoder"] = "cross-encoder"
     model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    dtype: Literal["fp32", "fp16"] = "fp32"  # fp16 only takes effect on a GPU
+    dtype: Literal["fp32", "fp16", "int8"] = "fp32"  # fp16 only takes effect on a GPU
     max_length: int = 256
     device: Literal["auto", "cpu"] = "auto"
+
+    @model_validator(mode="after")
+    def _supported_precision(self) -> BackendConfig:
+        """Torch backends run FP32/FP16, ONNX runs FP32/INT8; anything else would be mislabelled."""
+        allowed = {"fp32", "int8"} if self.kind == "onnx-cross-encoder" else {"fp32", "fp16"}
+        if self.dtype not in allowed:
+            msg = f"{self.kind} supports {sorted(allowed)}, not {self.dtype!r}"
+            raise ValueError(msg)
+        return self
 
 
 class EngineConfig(_Strict):
