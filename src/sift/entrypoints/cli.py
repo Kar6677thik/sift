@@ -69,6 +69,51 @@ def retrieval(
     typer.echo(str(out))
 
 
+@app.command()
+def train(
+    config: Path = typer.Argument(..., exists=True, help="experiments/<name>.yaml"),
+    dataset: str = typer.Option(..., help="Dataset artifact digest from `sift prepare`"),
+    results: Path = typer.Option(Path("results")),
+) -> None:
+    """Run the negative-strategy training ablation and evaluate every model."""
+    from sift.entrypoints.experiments.config import (  # noqa: PLC0415
+        TrainingExperiment,
+        load_yaml,
+    )
+    from sift.entrypoints.experiments.training import run_training  # noqa: PLC0415
+
+    raw = load_yaml(config)
+    out = run_training(
+        TrainingExperiment.model_validate(raw),
+        dataset_digest=dataset,
+        store_root=Settings().artifacts_dir,
+        results_root=results,
+        raw_config=raw,
+    )
+    typer.echo(str(out))
+
+
+@app.command()
+def ann(
+    config: Path = typer.Argument(..., exists=True, help="experiments/<name>.yaml"),
+    dataset: str = typer.Option(..., help="Dataset artifact digest from `sift prepare`"),
+    results: Path = typer.Option(Path("results")),
+) -> None:
+    """Sweep ANN indexes: recall vs QPS, latency, build time and memory."""
+    from sift.entrypoints.experiments.ann import run_ann  # noqa: PLC0415
+    from sift.entrypoints.experiments.config import AnnExperiment, load_yaml  # noqa: PLC0415
+
+    raw = load_yaml(config)
+    out = run_ann(
+        AnnExperiment.model_validate(raw),
+        dataset_digest=dataset,
+        store_root=Settings().artifacts_dir,
+        results_root=results,
+        raw_config=raw,
+    )
+    typer.echo(str(out))
+
+
 def main() -> None:
     """Console-script entry point."""
     app()

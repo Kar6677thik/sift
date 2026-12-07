@@ -17,11 +17,16 @@ if TYPE_CHECKING:
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
 
 
-def device() -> str:
+def _device() -> str:
     """``cuda`` when a GPU is visible, else ``cpu``."""
     import torch  # noqa: PLC0415 - keep torch off the import path of light commands
 
     return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def device() -> str:
+    """``cuda`` when a GPU is visible, else ``cpu``."""
+    return _device()
 
 
 def artifact_store(root: Path) -> FileArtifactStore:
@@ -35,11 +40,22 @@ def dataset(store: FileArtifactStore, digest: str) -> PreparedDataset:
     return PreparedDataset(store.path("dataset", digest))
 
 
-def encoder(model: str, *, query_prefix: str, batch_size: int) -> SentenceTransformerEncoder:
+def query_prefix(name: str) -> str:
+    """Resolve a named instruction prefix (``bge``) or pass a literal one through."""
+    return QUERY_PREFIXES.get(name, name)
+
+
+def encoder(
+    model: str, *, query_prefix: str, batch_size: int, fp16: bool = False
+) -> SentenceTransformerEncoder:
     """A sentence-transformers two-tower encoder on the best available device."""
-    prefix = QUERY_PREFIXES.get(query_prefix, query_prefix)
+    dev = device()
     return SentenceTransformerEncoder.load(
-        model, device=device(), query_prefix=prefix, batch_size=batch_size
+        model,
+        device=dev,
+        query_prefix=QUERY_PREFIXES.get(query_prefix, query_prefix),
+        batch_size=batch_size,
+        fp16=fp16 and dev == "cuda",
     )
 
 
@@ -53,6 +69,11 @@ def vector_index(spec: IndexSpec, dim: int) -> FaissIndex:
     return FaissIndex.create(spec, dim)
 
 
-def cross_encoder(model: str, *, batch_size: int, max_length: int) -> CrossEncoderScorer:
-    """An offline cross-encoder scorer."""
-    return CrossEncoderScorer(model, device=device(), batch_size=batch_size, max_length=max_length)
+def cross_encoder(
+    model: str, *, batch_size: int, max_length: int, fp16: bool = False
+) -> CrossEncoderScorer:
+    """An offline cross-encoder scorer (FP16 only on a GPU)."""
+    dev = device()
+    return CrossEncoderScorer(
+        model, device=dev, batch_size=batch_size, max_length=max_length, fp16=fp16 and dev == "cuda"
+    )

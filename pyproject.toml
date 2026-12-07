@@ -98,9 +98,10 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/sift/entrypoints/cli.py" = ["PLR0913", "PLR0917", "FBT001", "FBT002", "B008"]  # CLI options
+"src/sift/adapters/st_*.py" = ["PLR0913"]  # model factories take keyword-only knobs
 "src/sift/application/ports.py" = ["D102"]  # protocol members are documented by the class
 "src/sift/application/retrieve.py" = ["PLR0913", "PLR0917", "D102"]  # use cases take their ports
-"src/sift/entrypoints/experiments/**" = ["PLR0913", "PLR0917", "C901"]  # experiment wiring
+"src/sift/entrypoints/experiments/**" = ["PLR0913", "PLR0917", "C901", "PLR0915", "S311"]  # experiment wiring
 "analysis/**" = ["INP001", "T201"]  # standalone scripts
 "deploy/**" = ["INP001"]
 "deploy/kaggle/**" = [  # notebook scripts run once on a throwaway VM
@@ -110,6 +111,9 @@ ignore = [
 "tests/**" = [
     "D102",    # fakes implement documented ports
     "TC",      # tests import freely
+    "S106",    # tokenizer special tokens are not passwords
+    "ANN001",  # pytest fixtures injected by name
+    "ANN201",
     "INP001",  # tests are imported via pytest's importlib mode, not as packages
     "S101",    # assert is the point of a test
     "D",       # test names are the documentation
@@ -149,6 +153,12 @@ module = ["faiss.*", "bm25s.*", "sentence_transformers.*", "transformers.*", "on
           "datasets.*", "scipy.*", "matplotlib.*", "onnx.*", "accelerate.*",
           "pyarrow.*", "Stemmer.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# transformers ships partial annotations (nn.Module.eval, tokenizer constructors are untyped)
+module = ["sift.serving.backends", "sift.bootstrap", "tests.tiny_models"]
+disallow_untyped_calls = false
+warn_return_any = false
 
 [tool.pydantic-mypy]
 init_forbid_extra = true
