@@ -137,8 +137,8 @@ def main() -> None:
         r = sh(cmd, cwd=WORK, env=env, check=False)
         failures += r.returncode != 0
         log(f"job {job!r} exit {r.returncode} in {time.time() - t0:.0f}s")
-    if (WORK / "results").is_dir():
-        shutil.copytree(WORK / "results", OUT / "results", dirs_exist_ok=True)
+        if (WORK / "results").is_dir():  # after every job: a later timeout keeps earlier results
+            shutil.copytree(WORK / "results", OUT / "results", dirs_exist_ok=True)
     log(f"done, {failures} failed job(s)")
 
 

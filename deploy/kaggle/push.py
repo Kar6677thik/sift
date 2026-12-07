@@ -88,7 +88,8 @@ def publish_source(user: str, commit: str, work: Path) -> None:
     raise SystemExit(msg)
 
 
-def push_runner(user: str, commit: str, jobs: list[str], work: Path, *, gpu: bool) -> None:
+def push_runner(user: str, slug: str, commit: str, jobs: list[str], work: Path, *,
+                gpu: bool) -> None:  # fmt: skip
     kernel = work / "kernel"
     kernel.mkdir()
     source = (ROOT / "deploy" / "kaggle" / "runner" / "run.py").read_text(encoding="utf-8")
@@ -96,8 +97,8 @@ def push_runner(user: str, commit: str, jobs: list[str], work: Path, *, gpu: boo
     source = source.replace('COMMIT = ""', f'COMMIT = "{commit}"')
     (kernel / "run.py").write_text(source, encoding="utf-8")
     meta = {
-        "id": f"{user}/sift-runner",
-        "title": "sift-runner",
+        "id": f"{user}/{slug}",
+        "title": slug,
         "code_file": "run.py",
         "language": "python",
         "kernel_type": "script",
@@ -118,6 +119,7 @@ def main() -> None:
     parser.add_argument("--user", default="karthiksurkanti")
     parser.add_argument("--jobs", nargs="+", required=True, help="sift CLI invocations")
     parser.add_argument("--cpu", action="store_true", help="CPU-only session")
+    parser.add_argument("--slug", default="sift-runner", help="kernel name (one run per slug)")
     args = parser.parse_args()
     if git("status", "--porcelain").strip():
         msg = "commit your changes first: results must trace to a commit"
@@ -126,7 +128,7 @@ def main() -> None:
     work = Path(tempfile.mkdtemp(prefix="sift-kaggle-"))
     try:
         publish_source(args.user, commit, work)
-        push_runner(args.user, commit, args.jobs, work, gpu=not args.cpu)
+        push_runner(args.user, args.slug, commit, args.jobs, work, gpu=not args.cpu)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
