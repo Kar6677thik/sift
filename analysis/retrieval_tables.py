@@ -22,11 +22,14 @@ def pairwise_table(df: pd.DataFrame, metric: str) -> str:
         f"| B vs A ({metric}) | A | B | B − A | 95% CI | p | p (Holm) |",
         "|---|---|---|---|---|---|---|",
     ]
-    for r in sub.itertuples(index=False):
-        mark = " *" if r.p_holm < ALPHA else ""
+    for rec in sub.to_dict("records"):
+        v = {k: float(rec[k]) for k in ("mean_a", "mean_b", "diff", "ci_low", "ci_high",
+                                         "p_value", "p_holm")}  # fmt: skip
+        mark = " *" if v["p_holm"] < ALPHA else ""
         lines.append(
-            f"| {r.b} vs {r.a} | {r.mean_a:.4f} | {r.mean_b:.4f} | {r.diff:+.4f}{mark} | "
-            f"[{r.ci_low:+.4f}, {r.ci_high:+.4f}] | {r.p_value:.4f} | {r.p_holm:.4f} |"
+            f"| {rec['b']} vs {rec['a']} | {v['mean_a']:.4f} | {v['mean_b']:.4f} | "
+            f"{v['diff']:+.4f}{mark} | [{v['ci_low']:+.4f}, {v['ci_high']:+.4f}] | "
+            f"{v['p_value']:.4f} | {v['p_holm']:.4f} |"
         )
     return "\n".join(lines)
 
