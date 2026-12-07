@@ -1,6 +1,6 @@
 """Tables (and, with ``--pareto``, a quality/cost plot) for a serving result directory.
 
-Usage: ``uv run python analysis/serving_report.py results/<exp>/<ts> [--pareto]``.
+Usage: ``uv run python -m analysis.serving_report results/<exp>/<ts> [--pareto]``.
 Writes ``tables.md`` (and ``pareto.png``) next to the raw data.
 """
 

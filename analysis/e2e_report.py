@@ -1,6 +1,6 @@
 """Tables for an end-to-end ``/search`` load-test result directory.
 
-Usage: ``uv run python analysis/e2e_report.py results/<exp>/<ts>``.
+Usage: ``uv run python -m analysis.e2e_report results/<exp>/<ts>``.
 Writes ``tables.md`` next to the raw data.
 """
 
