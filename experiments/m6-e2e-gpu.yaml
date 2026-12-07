@@ -1,0 +1,21 @@
+# M6 end-to-end: `sift serve` (bge-small query tower + HNSW + MiniLM-L6 FP16 rerank of the top 50,
+# full serving optimisations) on the T4, driven over HTTP by an open-loop Poisson client on the
+# same VM. Per-stage timings come from the server's own response; latency is client-side and
+# measured from the scheduled arrival time, so queueing is included.
+name: m6-e2e-gpu
+seed: 1234
+model: BAAI/bge-small-en-v1.5
+query_prefix: bge
+index_kind: hnsw
+index_search_param: 128
+reranker_model: cross-encoder/ms-marco-MiniLM-L-6-v2
+reranker_dtype: fp16
+rerank_depth: 50
+rerank_timeout_ms: 500
+candidates: 200
+split: test
+queries: 2000
+rps: [10, 25, 50, 100]
+duration_s: 60
+repetitions: 3
+hybrid: false
