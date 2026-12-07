@@ -31,11 +31,6 @@ from sift.domain.negatives import (
     TrainingPool,
     fallback_rate,
 )
-from sift.entrypoints.experiments.config import (
-    RetrievalExperiment,
-    RetrieverConfig,
-    TrainingExperiment,
-)
 from sift.entrypoints.experiments.results import write_json
 from sift.entrypoints.experiments.retrieval import judged_only, run_experiment
 
@@ -44,6 +39,9 @@ if TYPE_CHECKING:
 
     from sift.adapters.cross_encoder import CrossEncoderScorer
     from sift.application.dataset import Catalogue, QuerySet
+    from sift.entrypoints.experiments.config import (
+        TrainingExperiment,
+    )
 
 log = structlog.get_logger()
 
@@ -139,8 +137,7 @@ def run_training(
     prefix = bootstrap.query_prefix(exp.query_prefix)
     q_text = dict(zip(train.ids, train.texts, strict=True))
     settings = TrainSettings(**exp.train.model_dump(exclude={"max_pairs"}))
-    retrievers: list[RetrieverConfig] = list(exp.evaluation.retrievers)
-    rerank_targets = list(exp.evaluation.rerank.apply_to) if exp.evaluation.rerank else []
+    model_dirs: dict[tuple[str, int], str] = {}
     stats["strategies"] = {}
     for name in exp.strategies:
         strategy = make_strategy(name, exp.mine_depth, scores, threshold)
@@ -168,21 +165,11 @@ def run_training(
                 "fallback_rate": None if source is None else fallback_rate(examples, source),
             }
             log.info("model.trained", run=run_name, digest=art.digest, seconds=round(seconds))
-            retrievers.append(RetrieverConfig(
-                name=run_name, kind="dense", model=str(store.path("model", art.digest) / "model"),
-                query_prefix=exp.query_prefix, seed_group=name,
-            ))  # fmt: skip
-            if seed in exp.rerank_seeds:
-                rerank_targets.append(run_name)
+            model_dirs[name, seed] = str(store.path("model", art.digest) / "model")
 
-    evaluation = exp.evaluation.model_copy(update={
-        "name": exp.name,
-        "retrievers": retrievers,
-        "rerank": exp.evaluation.rerank.model_copy(update={"apply_to": rerank_targets})
-        if exp.evaluation.rerank else None,
-    })  # fmt: skip
+    # the same plan TrainingExperiment validated before any training started
     out = run_experiment(
-        RetrievalExperiment.model_validate(evaluation.model_dump()),
+        exp.planned_evaluation(lambda name, seed: model_dirs[name, seed]),
         dataset_digest=dataset_digest, store_root=store_root, results_root=results_root,
         raw_config=raw_config,
     )  # fmt: skip

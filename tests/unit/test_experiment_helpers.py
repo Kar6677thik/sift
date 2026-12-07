@@ -7,7 +7,11 @@ import pytest
 from pydantic import ValidationError
 
 from sift.entrypoints.experiments.ann import ann_recall
-from sift.entrypoints.experiments.config import AnnExperiment, RetrievalExperiment
+from sift.entrypoints.experiments.config import (
+    AnnExperiment,
+    RetrievalExperiment,
+    TrainingExperiment,
+)
 from sift.entrypoints.experiments.retrieval import _group_seeds, _seed_spread
 
 
@@ -50,3 +54,46 @@ def test_seed_spread_is_per_group_and_metric() -> None:
     assert row["seeds"] == 3
     assert row["mean"] == pytest.approx(0.2)
     assert row["std"] == pytest.approx(0.1)
+
+
+def test_rerank_suffix_is_reserved() -> None:
+    with pytest.raises(ValidationError, match="reserved suffix"):
+        RetrievalExperiment.model_validate(
+            {"name": "x", "retrievers": [{"name": "d+rerank", "kind": "bm25"}]}
+        )
+
+
+def test_reranked_seed_group_may_not_shadow_a_plain_run() -> None:
+    raw = {"name": "x", "retrievers": [
+        {"name": "abl+v", "kind": "bm25"},
+        {"name": "abl@s1", "kind": "bm25", "seed_group": "abl+v"},
+    ], "rerank": {"apply_to": ["abl@s1", "abl+v"]}}  # fmt: skip
+    with pytest.raises(ValidationError, match="duplicate run names"):
+        RetrievalExperiment.model_validate(raw)
+
+
+def _training(**extra: object) -> dict[str, object]:
+    return {"name": "t", "strategies": ["random"], "seeds": [1, 2],
+            "evaluation": {"name": "e", "retrievers": [{"name": "bm25", "kind": "bm25"}]},
+            **extra}  # fmt: skip
+
+
+def test_training_plan_is_validated_before_training() -> None:
+    with pytest.raises(ValidationError, match="repeated seeds"):
+        TrainingExperiment.model_validate(_training(seeds=[1, 1]))
+    clash = _training(
+        evaluation={"name": "e", "retrievers": [{"name": "random@s1", "kind": "bm25"}]}
+    )
+    with pytest.raises(ValidationError, match="duplicate run names"):
+        TrainingExperiment.model_validate(clash)
+
+
+def test_training_plan_names_and_rerank_targets() -> None:
+    exp = TrainingExperiment.model_validate(_training(evaluation={
+        "name": "e", "retrievers": [{"name": "bm25", "kind": "bm25"}],
+        "rerank": {"apply_to": ["bm25"]}}))  # fmt: skip
+    plan = exp.planned_evaluation(lambda n, s: f"/m/{n}/{s}")
+    assert [r.name for r in plan.retrievers] == ["bm25", "random@s1", "random@s2"]
+    assert plan.rerank is not None
+    assert plan.rerank.apply_to == ["bm25", "random@s1"]
+    assert plan.retrievers[1].model == "/m/random/1"
