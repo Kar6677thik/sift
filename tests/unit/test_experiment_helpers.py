@@ -116,3 +116,12 @@ def test_rerank_and_fuse_targets_must_exist() -> None:
         TrainingExperiment.model_validate(
             _training(evaluation=base | {"rerank": {"apply_to": ["z"]}})
         )
+
+
+def test_fusion_inputs_must_be_declared_earlier() -> None:
+    raw = {"name": "x", "retrievers": [
+        {"name": "h", "kind": "rrf", "fuse": ["bm25"]},
+        {"name": "bm25", "kind": "bm25"},
+    ]}  # fmt: skip
+    with pytest.raises(ValidationError, match="declared before"):
+        RetrievalExperiment.model_validate(raw)
