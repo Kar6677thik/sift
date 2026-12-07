@@ -44,7 +44,7 @@ kind: Kustomization
 resources:
   - ../deploy/k8s/overlays/demo
 images:
-  - name: sift
+  - name: unpinned.invalid/sift
     newName: localhost:${REG_PORT}/sift
     digest: ${DIGEST}
 YAML

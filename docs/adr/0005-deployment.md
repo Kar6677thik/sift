@@ -17,6 +17,9 @@ requests/limits, a PodDisruptionBudget and default-deny NetworkPolicy.
   not deployable on its own. A deployment always adds a parent overlay with an `images:` entry
   that pins the digest. `deploy/k8s/smoke.sh` generates that overlay from the image it just
   pushed, and an operator does the same with their registry's digest.
+  The base image name is the placeholder `unpinned.invalid/sift` (a reserved domain that never
+  resolves), so a tree applied without that overlay fails to pull rather than running whatever
+  image a node has cached under a plain name.
 - The only overlay that is tested is `overlays/demo` (`SIFT_DEMO=true`: hashing encoder over the
   bundled 40-item catalogue, no model downloads). CI builds the image, pushes it to a local
   registry so a real digest exists, deploys it to kind, and checks:

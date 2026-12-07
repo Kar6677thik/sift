@@ -1,4 +1,6 @@
-# The image is always set by digest from an overlay (`images:` in kustomization.yaml).
+# The image is always set by digest from an overlay (`images:` in kustomization.yaml). The
+# placeholder uses the reserved .invalid domain, so applying a tree that skipped that step
+# cannot pull any image: the rollout fails instead of starting an unapproved one.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,7 +38,7 @@ spec:
             matchLabels: {app.kubernetes.io/component: search}
       containers:
         - name: search
-          image: sift
+          image: unpinned.invalid/sift
           imagePullPolicy: IfNotPresent
           args: ["serve"]
           ports:
