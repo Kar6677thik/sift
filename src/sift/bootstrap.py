@@ -10,11 +10,14 @@ from sift.adapters.cross_encoder import CrossEncoderScorer
 from sift.adapters.esci import PreparedDataset
 from sift.adapters.faiss_index import FaissIndex, IndexSpec
 from sift.adapters.st_encoder import BGE_QUERY_PREFIX, SentenceTransformerEncoder
+
+if TYPE_CHECKING:
+    from sift.adapters.llm_summariser import LlmSummariser
 from sift.serving.backends import CrossEncoderBackend, ScoringBackend, YesNoLlmBackend
 
 if TYPE_CHECKING:
     from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
 
@@ -130,3 +133,11 @@ def _onnx_backend(model: str, tok: Any, *, dtype: str, max_length: int) -> Scori
         if not path.is_file():
             quantize_int8(fp32, path)
     return OnnxCrossEncoderBackend(path, tok, max_length=max_length, name=f"{model}-onnx-{dtype}")
+
+
+def summariser(model: str) -> LlmSummariser:
+    """The offline LLM summariser (FP16 on a GPU)."""
+    from sift.adapters.llm_summariser import LlmSummariser  # noqa: PLC0415
+
+    dev = _device()
+    return LlmSummariser(model, device=dev, fp16=dev == "cuda")
