@@ -40,7 +40,7 @@ audit: ## Scan locked dependencies for known vulnerabilities
 	$(UV) export --frozen --all-groups --no-emit-project --no-hashes --format requirements-txt -o $(AUDIT_REQS) >/dev/null
 	@# PyTorch's CPU wheels carry a +cpu local tag that PyPI's advisory DB does not know; audit the
 	@# upstream release the wheel is built from.
-	sed -i -E 's/^(torch==[0-9.]+)\+cpu//' $(AUDIT_REQS)
+	sed -i 's/^\(torch==[0-9.]*\)+cpu/\1/' $(AUDIT_REQS)
 	$(UV) run --frozen pip-audit --strict --disable-pip --no-deps -r $(AUDIT_REQS)
 	rm -f $(AUDIT_REQS)
 
