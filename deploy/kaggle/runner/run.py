@@ -159,7 +159,9 @@ def fetch_esci(raw: Path) -> None:
     for name, sha in ESCI.items():
         url = ("https://github.com/amazon-science/esci-data/raw/"
                f"{ESCI_COMMIT}/shopping_queries_dataset/{name}")  # fmt: skip
-        sh(["curl", "-sSfL", "-o", str(raw / name), url])
+        # bounded retries with backoff; HTTP/1.1 avoids GitHub's intermittent HTTP/2 resets
+        sh(["curl", "-sSfL", "--http1.1", "--retry", "6", "--retry-all-errors",
+            "--retry-delay", "10", "--max-time", "900", "-o", str(raw / name), url])  # fmt: skip
         digest = hashlib.sha256((raw / name).read_bytes()).hexdigest()
         if digest != sha:
             log(f"{name}: sha256 {digest}, expected {sha}")
