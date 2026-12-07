@@ -1,5 +1,6 @@
 # Default-deny for the namespace, then explicit allows: HTTP into the search pods from pods
-# labelled `sift.io/client: "true"` (and from the monitoring namespace for /metrics), and DNS out.
+# labelled `sift.io/client: "true"` (and from the monitoring namespace for /metrics), HTTP out of
+# client pods in this namespace to the search pods (default-deny covers their egress too), and DNS.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -43,3 +44,18 @@ spec:
       ports:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: client-egress
+spec:
+  podSelector:
+    matchLabels: {sift.io/client: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/component: search}
+      ports:
+        - {port: http, protocol: TCP}

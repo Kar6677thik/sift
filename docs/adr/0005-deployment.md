@@ -21,7 +21,8 @@ requests/limits, a PodDisruptionBudget and default-deny NetworkPolicy.
 - The namespace enforces the `restricted` Pod Security Standard: non-root UID 10001, read-only
   root filesystem (only `/tmp` is writable, an `emptyDir`), all capabilities dropped,
   `RuntimeDefault` seccomp.
-- Egress is DNS only. A production overlay is expected to mount the artifact store (dataset,
+- Egress: the search pods get DNS only. Labelled client pods in the namespace also get HTTP
+  to the search pods, because default-deny covers their egress too. A production overlay is expected to mount the artifact store (dataset,
   index, model weights) read-only from a volume rather than download at start-up; that overlay is
   not part of this repo because nothing here can test it.
 - Grafana: one dashboard (`deploy/grafana/sift-search.json`) over the service's own Prometheus
