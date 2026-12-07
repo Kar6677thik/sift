@@ -14,6 +14,7 @@ import subprocess
 import tarfile
 import time
 from pathlib import Path
+from typing import IO
 
 JOBS: list[str] = []  # filled in by push.py
 COMMIT = ""  # filled in by push.py
@@ -25,6 +26,7 @@ WORK = Path("/tmp/sift")
 VENV = Path("/tmp/venv")
 OUT = Path("/kaggle/working")
 LOG = OUT / "runner.log"
+MAX_SOURCE_BYTES = 64 * 1024 * 1024  # the source tree is ~1 MB; refuse anything absurd
 ESCI_COMMIT = "7916cdf6ab75a462e77f20ab40428a10923998d5"
 ESCI = {
     "shopping_queries_dataset_examples.parquet":
@@ -63,32 +65,55 @@ def check_source() -> Path:
     return found[0].parent
 
 
+def file_sha256(stream: IO[bytes]) -> bytes:
+    """Streaming sha256 of one file (never holds the whole file in memory)."""
+    h = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        h.update(chunk)
+    return h.digest()
+
+
 def tree_digest(files: list[tuple[str, bytes]]) -> str:
-    """sha256 over (path, sha256(content)) of every file, in path order.
+    """sha256 over (path, sha256(content)) of every regular file, in path order.
 
     Identical in ``push.py`` and ``runner/run.py`` (the runner cannot import Sift before it is
-    installed), so the runner can verify exactly what was published.
+    installed), so the runner can verify exactly what was published. Symlinks are excluded on
+    both sides.
     """
     h = hashlib.sha256()
-    for rel, data in sorted(files):
-        h.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
+    for rel, digest in sorted(files):
+        h.update(rel.encode() + b"\0" + digest)
     return h.hexdigest()
 
 
 def verify_source() -> None:
-    files = [
-        (p.relative_to(WORK).as_posix(), p.read_bytes()) for p in WORK.rglob("*") if p.is_file()
-    ]
+    files = []
+    for p in sorted(WORK.rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            with p.open("rb") as f:
+                files.append((p.relative_to(WORK).as_posix(), file_sha256(f)))
     got = tree_digest(files)
     if got != SOURCE_DIGEST:
         log(f"source tree digest {got} does not match the published {SOURCE_DIGEST}")
         raise SystemExit(1)
 
 
+def _too_big(paths: list[Path]) -> None:
+    total = sum(p.stat().st_size for p in paths if p.is_file() and not p.is_symlink())
+    if total > MAX_SOURCE_BYTES:
+        log(f"source payload is {total} bytes, over the {MAX_SOURCE_BYTES} budget")
+        raise SystemExit(1)
+
+
 def unpack_source(base: Path) -> None:
+    shutil.rmtree(WORK, ignore_errors=True)  # a fresh tree, even on a repeat run
     tarballs = sorted(base.rglob("sift-src.tar.gz"))
     if tarballs:
+        _too_big(tarballs[:1])
         with tarfile.open(tarballs[0]) as tar:
+            if sum(m.size for m in tar.getmembers()) > MAX_SOURCE_BYTES:
+                log("source archive expands past the size budget")
+                raise SystemExit(1)
             tar.extractall(WORK, filter="data")
         return
     roots = sorted(
@@ -97,6 +122,7 @@ def unpack_source(base: Path) -> None:
     if not roots:
         log(f"no Sift source under {INPUT}")
         raise SystemExit(1)
+    _too_big(list(roots[0].rglob("*")))
     shutil.copytree(roots[0], WORK, dirs_exist_ok=True)
 
 

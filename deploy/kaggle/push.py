@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path
+from typing import IO
 
 ROOT = Path(__file__).resolve().parents[2]
 KAGGLE = ["kaggle"]
@@ -63,15 +64,24 @@ def dataset_files(user: str) -> set[str]:
             return names
 
 
+def file_sha256(stream: IO[bytes]) -> bytes:
+    """Streaming sha256 of one file (never holds the whole file in memory)."""
+    h = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        h.update(chunk)
+    return h.digest()
+
+
 def tree_digest(files: list[tuple[str, bytes]]) -> str:
-    """sha256 over (path, sha256(content)) of every file, in path order.
+    """sha256 over (path, sha256(content)) of every regular file, in path order.
 
     Identical in ``push.py`` and ``runner/run.py`` (the runner cannot import Sift before it is
-    installed), so the runner can verify exactly what was published.
+    installed), so the runner can verify exactly what was published. Symlinks are excluded on
+    both sides.
     """
     h = hashlib.sha256()
-    for rel, data in sorted(files):
-        h.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
+    for rel, digest in sorted(files):
+        h.update(rel.encode() + b"\0" + digest)
     return h.hexdigest()
 
 
@@ -82,7 +92,7 @@ def archive_digest(tarball: Path) -> str:
         for m in tar.getmembers():
             f = tar.extractfile(m) if m.isfile() else None
             if f is not None:
-                files.append((m.name, f.read()))
+                files.append((m.name, file_sha256(f)))
     return tree_digest(files)
 
 
