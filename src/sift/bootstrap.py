@@ -27,7 +27,8 @@ if TYPE_CHECKING:
     from sift.config import Settings
 
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
-# The serving stack measured best in M3 (docs/results/m3-serving.md); one place to change it.
+# The full M3 cross-encoder stack (every applicable optimisation on); one place to change it.
+# It is the configuration under test in M6, not a claim that it measured best.
 SERVING_OPTIONS = EngineOptions(
     forward_batch=64,
     batch_tokenize=True,
