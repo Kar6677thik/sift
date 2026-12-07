@@ -42,3 +42,18 @@ def test_failed_build_leaves_nothing(tmp_path: Path) -> None:
         pass
     with pytest.raises(ArtifactError):
         store.path("data", "nope")
+
+
+@pytest.mark.parametrize("damage", ["{trunc", "null", "[]", '{"files": null}'])
+def test_recreating_identical_content_repairs_a_damaged_copy(tmp_path: Path, damage: str) -> None:
+    store = FileArtifactStore(tmp_path)
+    with store.create("data", {}) as art:
+        (art.dir / "a.txt").write_text("hello")
+    (store.path("data", art.digest) / "manifest.json").write_text(damage)
+    with pytest.raises(ArtifactError):
+        store.verify("data", art.digest)
+    with store.create("data", {}) as again:
+        (again.dir / "a.txt").write_text("hello")
+    assert again.digest == art.digest
+    store.verify("data", art.digest)
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == [art.digest]

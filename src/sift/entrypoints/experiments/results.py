@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import yaml
 
 from sift.adapters.environment import environment_manifest
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def new_result_dir(root: Path, experiment: str, config: dict[str, Any]) -> Path:
@@ -26,6 +26,12 @@ def new_result_dir(root: Path, experiment: str, config: dict[str, Any]) -> Path:
 
 def write_json(path: Path, data: object) -> None:
     """Pretty, stable JSON, written atomically (temp file + rename) so readers never see half."""
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True, default=str) + "\n", "utf-8")
-    tmp.replace(path)
+    # unique temp name: concurrent writers never publish or delete each other's file
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2, sort_keys=True, default=str) + "\n")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)

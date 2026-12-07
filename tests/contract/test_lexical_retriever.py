@@ -19,6 +19,12 @@ def test_lexical_contract(make: type, tmp_path: Path) -> None:
     assert (ids[2] == -1).all()  # no term overlap, no results
 
 
+def test_k_larger_than_corpus_is_padded() -> None:
+    _, ids = Bm25Retriever.build(DOCS).search(["red"], 10)
+    assert ids.shape == (1, 10)
+    assert set(ids[0, 2:]) == {-1}
+
+
 def test_bm25_roundtrip(tmp_path: Path) -> None:
     r = Bm25Retriever.build(DOCS)
     r.save(tmp_path / "bm25")

@@ -247,6 +247,7 @@ class EngineConfig(_Strict):
     name: str
     options: dict[str, float | int | bool] = Field(default_factory=dict)
     backend: BackendConfig | None = None
+    text: Literal["full", "title", "truncate", "extractive", "llm-summary"] = "full"
 
     @model_validator(mode="after")
     def _valid_options(self) -> EngineConfig:
@@ -285,6 +286,7 @@ class ServingExperiment(_Strict):
     quality_tolerance: float = 0.005
     hourly_cost_usd: float = 0.0
     hourly_cost_source: str = ""
+    summariser: str = "Qwen/Qwen2.5-0.5B-Instruct"
     configs: list[EngineConfig]
 
     @model_validator(mode="after")

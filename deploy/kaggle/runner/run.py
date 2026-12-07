@@ -8,6 +8,7 @@ Pushed by ``deploy/kaggle/push.py``, which fills in ``JOBS`` and ``COMMIT``. Eac
 
 import hashlib
 import os
+import random
 import shlex
 import shutil
 import subprocess
@@ -162,12 +163,41 @@ def install() -> str:
     return py
 
 
+FETCH_DEADLINE_S = int(os.environ.get("SIFT_FETCH_DEADLINE_S", "2400"))
+FETCH_ATTEMPTS = 6
+FETCH_BACKOFF_S = 10.0
+
+
+def download(url: str, dest: Path) -> None:
+    """Bounded, jittered retries under one deadline for all attempts (a GET is idempotent).
+
+    HTTP/1.1 avoids GitHub's intermittent HTTP/2 resets; a stall (<10 KB/s for 60 s) aborts an
+    attempt, while a slow but moving download may use the remaining time. Later attempts resume
+    the partial file (``-C -``); the caller still verifies the sha256.
+    """
+    dest.unlink(missing_ok=True)
+    deadline = time.monotonic() + FETCH_DEADLINE_S
+    for attempt in range(FETCH_ATTEMPTS):
+        left = int(deadline - time.monotonic())
+        if left <= 0:
+            break
+        r = sh(["curl", "-sSfL", "--http1.1", "-C", "-", "--speed-limit", "10240", "--speed-time", "60",
+                "--max-time", str(left), "-o", str(dest), url], check=False)  # fmt: skip
+        if r.returncode == 0:
+            return
+        pause = FETCH_BACKOFF_S * 2**attempt * random.uniform(0.5, 1.5)  # noqa: S311 - jitter
+        log(f"download attempt {attempt + 1} failed ({r.returncode}), retrying in {pause:.0f}s")
+        time.sleep(max(0.0, min(pause, deadline - time.monotonic())))
+    log(f"download failed within {FETCH_DEADLINE_S}s: {url}")
+    raise SystemExit(1)
+
+
 def fetch_esci(raw: Path) -> None:
     raw.mkdir(parents=True, exist_ok=True)
     for name, sha in ESCI.items():
         url = ("https://github.com/amazon-science/esci-data/raw/"
                f"{ESCI_COMMIT}/shopping_queries_dataset/{name}")  # fmt: skip
-        sh(["curl", "-sSfL", "-o", str(raw / name), url])
+        download(url, raw / name)
         digest = hashlib.sha256((raw / name).read_bytes()).hexdigest()
         if digest != sha:
             log(f"{name}: sha256 {digest}, expected {sha}")

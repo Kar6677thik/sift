@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sift.adapters.artifact_store import FileArtifactStore
 from sift.adapters.bm25 import Bm25Retriever
@@ -16,7 +16,8 @@ from sift.serving.backends import CrossEncoderBackend, ScoringBackend, YesNoLlmB
 
 if TYPE_CHECKING:
     from pathlib import Path
-from typing import Any
+
+    from sift.adapters.llm_summariser import LlmSummariser
 
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
 
@@ -145,3 +146,18 @@ def _onnx_backend(model: str, tok: Any, *, dtype: str, max_length: int) -> Scori
             finally:
                 snap.unlink(missing_ok=True)
     return OnnxCrossEncoderBackend(path, tok, max_length=max_length, name=f"{model}-onnx-{dtype}")
+
+
+def summariser(model: str) -> LlmSummariser:
+    """The offline LLM summariser (FP16 on a GPU)."""
+    from sift.adapters.llm_summariser import LlmSummariser  # noqa: PLC0415
+
+    dev = _device()
+    return LlmSummariser(model, device=dev, fp16=dev == "cuda")
+
+
+def summariser_settings(model: str) -> dict[str, Any]:
+    """Everything that shapes a summary, without loading the model (the summary cache key)."""
+    from sift.adapters.llm_summariser import generation_settings  # noqa: PLC0415
+
+    return generation_settings(model, fp16=_device() == "cuda")
