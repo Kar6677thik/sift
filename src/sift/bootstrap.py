@@ -77,4 +77,3 @@ def cross_encoder(
     return CrossEncoderScorer(
         model, device=dev, batch_size=batch_size, max_length=max_length, fp16=fp16 and dev == "cuda"
     )
-
