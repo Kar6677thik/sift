@@ -20,3 +20,17 @@ class Settings(BaseSettings):
     artifacts_dir: Path = Path("artifacts")
     data_dir: Path = Path("data")
     seed: int = 1234
+
+    # serving (`sift serve`)
+    demo: bool = False  # hashing encoder over deploy/demo/catalogue.csv; no models needed
+    demo_catalogue: Path = Path("deploy/demo/catalogue.csv")
+    dataset: str | None = None  # dataset artifact digest
+    index: str | None = None  # index artifact digest (from `sift index`)
+    index_search_param: int = 128  # efSearch / nprobe
+    bm25: bool = True
+    reranker_model: str | None = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    reranker_kind: str = "cross-encoder"
+    reranker_dtype: str = "fp16"
+    rerank_depth: int = 50
+    rerank_timeout_ms: int = 500
+    candidates: int = 200
