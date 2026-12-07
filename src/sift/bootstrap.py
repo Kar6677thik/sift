@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sift.adapters.artifact_store import FileArtifactStore
 from sift.adapters.bm25 import Bm25Retriever
@@ -12,14 +12,12 @@ from sift.adapters.cross_encoder import CrossEncoderScorer
 from sift.adapters.esci import PreparedDataset
 from sift.adapters.faiss_index import FaissIndex, IndexSpec
 from sift.adapters.st_encoder import BGE_QUERY_PREFIX, SentenceTransformerEncoder
-
-if TYPE_CHECKING:
-    from sift.adapters.llm_summariser import LlmSummariser
 from sift.serving.backends import CrossEncoderBackend, ScoringBackend, YesNoLlmBackend
 
 if TYPE_CHECKING:
     from pathlib import Path
-from typing import TYPE_CHECKING, Any
+
+    from sift.adapters.llm_summariser import LlmSummariser
 
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
 
@@ -156,3 +154,10 @@ def summariser(model: str) -> LlmSummariser:
 
     dev = _device()
     return LlmSummariser(model, device=dev, fp16=dev == "cuda")
+
+
+def summariser_settings(model: str) -> dict[str, Any]:
+    """Everything that shapes a summary, without loading the model (the summary cache key)."""
+    from sift.adapters.llm_summariser import generation_settings  # noqa: PLC0415
+
+    return generation_settings(model, fp16=_device() == "cuda")

@@ -7,10 +7,13 @@ summary instead of the full document.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
+import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from sift.domain.errors import DependencyUnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -25,15 +28,26 @@ MAX_INPUT_CHARS = 1500
 MAX_NEW_TOKENS = 48
 
 
+def generation_settings(model: str, *, fp16: bool) -> dict[str, Any]:
+    """Inputs that determine the summaries (greedy decoding is deterministic given these)."""
+    return {"model": model, "prompt": PROMPT, "max_input_chars": MAX_INPUT_CHARS,
+            "max_new_tokens": MAX_NEW_TOKENS, "fp16": fp16,
+            "transformers": transformers.__version__}  # fmt: skip
+
+
 class LlmSummariser:
     """Batched greedy summarisation; returns one summary per input document."""
 
     def __init__(self, model: str = DEFAULT_MODEL, *, device: str, fp16: bool,
                  batch_size: int = 64) -> None:  # fmt: skip
-        self._tok = AutoTokenizer.from_pretrained(model)
-        self._tok.padding_side = "left"
         dtype = torch.float16 if fp16 else torch.float32
-        self._model = AutoModelForCausalLM.from_pretrained(model, dtype=dtype).eval().to(device)
+        try:
+            self._tok = AutoTokenizer.from_pretrained(model)
+            self._model = AutoModelForCausalLM.from_pretrained(model, dtype=dtype).eval().to(device)
+        except (OSError, ValueError, RuntimeError) as exc:
+            msg = f"cannot load summariser {model!r}"
+            raise DependencyUnavailableError(msg) from exc
+        self._tok.padding_side = "left"
         self._device = device
         self._batch = batch_size
         self.seconds = 0.0
@@ -43,9 +57,16 @@ class LlmSummariser:
         text = self._tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         return str(text)
 
-    @torch.inference_mode()
     def summarise(self, docs: Sequence[str]) -> list[str]:
         """Summaries in input order (sorted by length internally to limit padding)."""
+        try:
+            return self._summarise(docs)
+        except RuntimeError as exc:  # e.g. CUDA OOM inside generate
+            msg = "summary generation failed"
+            raise DependencyUnavailableError(msg) from exc
+
+    @torch.inference_mode()
+    def _summarise(self, docs: Sequence[str]) -> list[str]:
         t0 = time.perf_counter()
         order = sorted(range(len(docs)), key=lambda i: len(docs[i]))
         out = [""] * len(docs)

@@ -12,6 +12,8 @@ times, recording request latency and every GC pause.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -22,6 +24,7 @@ import structlog
 
 from sift import bootstrap
 from sift.domain.compression import COMPRESSORS
+from sift.domain.errors import ArtifactError
 from sift.domain.metrics import ndcg_at_k
 from sift.domain.stats import compare
 from sift.entrypoints.experiments.results import new_result_dir, write_json
@@ -57,7 +60,7 @@ def _workload(exp: ServingExperiment, qs: QuerySet) -> tuple[list[str], list[lis
 
 def _texts(
     variant: str, fields: dict[str, ProductFields], exp: ServingExperiment,
-    store: FileArtifactStore, dataset_digest: str,
+    store: FileArtifactStore, dataset_digest: str, index: Path,
 ) -> tuple[dict[str, str], float]:  # fmt: skip
     """Item texts for one compression variant and the offline seconds it cost."""
     if variant != "llm-summary":
@@ -66,15 +69,47 @@ def _texts(
         texts = {i: fn(f) for i, f in fields.items()}
         return texts, time.perf_counter() - t0
     ids = sorted(fields)
-    summariser = bootstrap.summariser(exp.summariser)
-    summaries = summariser.summarise([fields[i].document() for i in ids])
-    with store.create("summaries", {"dataset": dataset_digest, "model": exp.summariser,
-                                    "items": len(ids)}) as art:  # fmt: skip
+    key = {"dataset": dataset_digest, "items": len(ids),
+           "ids": hashlib.sha256("\n".join(ids).encode()).hexdigest()[:16],
+           **bootstrap.summariser_settings(exp.summariser)}  # fmt: skip
+    tag = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
+    known = _read_index(index)
+    if tag in known:
+        try:
+            store.verify("summaries", known[tag])
+        except ArtifactError:
+            log.warning("summaries.cache_invalid", digest=known[tag])
+        else:
+            art_dir = store.path("summaries", known[tag])
+            df = pd.read_parquet(art_dir / "summaries.parquet")
+            seconds = json.loads((art_dir / "cost.json").read_text(encoding="utf-8"))["seconds"]
+            log.info("summaries.cached", digest=known[tag])
+            return dict(zip(df["item_id"], df["summary"], strict=True)), float(seconds)
+    # the one-off cost includes loading the model and publishing the artifact
+    t0 = time.perf_counter()
+    summaries = bootstrap.summariser(exp.summariser).summarise([fields[i].document() for i in ids])
+    with store.create("summaries", key) as art:
         pd.DataFrame({"item_id": ids, "summary": summaries}).to_parquet(
             art.dir / "summaries.parquet", index=False
         )
-    log.info("summaries.ready", digest=art.digest, seconds=round(summariser.seconds))
-    return dict(zip(ids, summaries, strict=True)), summariser.seconds
+        seconds = time.perf_counter() - t0
+        write_json(art.dir / "cost.json", {"seconds": seconds})
+    known[tag] = art.digest
+    write_json(index, known)
+    log.info("summaries.ready", digest=art.digest, seconds=round(seconds))
+    return dict(zip(ids, summaries, strict=True)), seconds
+
+
+def _read_index(path: Path) -> dict[str, str]:
+    """Lookup table only (one writer per store): unreadable means regenerate, not fail."""
+    if not path.is_file():
+        return {}
+    try:
+        known = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        log.warning("summaries.index_unreadable", path=str(path))
+        return {}
+    return known if isinstance(known, dict) else {}
 
 
 def _ndcg(scores: dict[int, list[float]], item_ids: list[list[str]], qs: QuerySet,
@@ -171,7 +206,9 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
     variants: dict[str, dict[str, str]] = {}
     offline_s: dict[str, float] = {}
     for v in dict.fromkeys(c.text for c in exp.configs):
-        variants[v], offline_s[v] = _texts(v, fields, exp, store, dataset_digest)
+        variants[v], offline_s[v] = _texts(
+            v, fields, exp, store, dataset_digest, store_root / "summaries-index.json"
+        )
 
     def groups_for(variant: str) -> list[Group]:
         texts = variants[variant]
