@@ -1,0 +1,16 @@
+# Smoke test of the training ablation: tiny data, 1 seed, few steps. Not a result.
+name: smoke-training
+seeds: [1]
+strategies: [random, in-batch, bm25-hard, esci-irrelevant, bm25-hard-filtered]
+mine_depth: 10
+train: {batch_size: 16, mini_batch_size: 8, max_pairs: 64, max_seq_length: 64}
+evaluation:
+  name: smoke-training
+  k: 50
+  keep_top: 10
+  resamples: 200
+  dataset: {query_limit: 40, judged_catalogue_only: true}
+  retrievers:
+    - {name: bm25, kind: bm25}
+    - {name: zeroshot, kind: dense, model: BAAI/bge-small-en-v1.5, query_prefix: bge}
+  rerank: {depth: 10, apply_to: [zeroshot], batch_size: 32}

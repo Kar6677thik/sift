@@ -38,14 +38,18 @@ def _embeddings(
 ) -> tuple[Any, np.ndarray]:  # fmt: skip
     """Item tower over the catalogue, cached as a versioned artifact."""
     assert cfg.model is not None  # noqa: S101 - validated by the caller
-    enc = bootstrap.encoder(cfg.model, query_prefix=cfg.query_prefix, batch_size=exp.encode_batch)
+    enc = bootstrap.encoder(
+        cfg.model, query_prefix=cfg.query_prefix, batch_size=exp.encode_batch,
+        fp16=exp.encode_fp16,
+    )  # fmt: skip
     store = bootstrap.artifact_store(store_root)
-    key = {"dataset": dataset_digest, "items": len(cat), "model": cfg.model}
+    key = {"dataset": dataset_digest, "items": len(cat), "model": cfg.model,
+           "fp16": exp.encode_fp16}  # fmt: skip
     cache = store_root / "embeddings-index.json"
     known: dict[str, str] = {}
     if cache.is_file():
         known = json.loads(cache.read_text(encoding="utf-8"))
-    tag = f"{dataset_digest}:{len(cat)}:{cfg.model}"
+    tag = f"{dataset_digest}:{len(cat)}:{cfg.model}:fp16={exp.encode_fp16}"
     if tag in known:
         vecs = np.load(store.path("embeddings", known[tag]) / "items.npy")
         return enc, vecs
@@ -59,7 +63,7 @@ def _embeddings(
     return enc, vecs
 
 
-def _judged_only(cat: Catalogue, query_sets: Iterable[QuerySet]) -> Catalogue:
+def judged_only(cat: Catalogue, query_sets: Iterable[QuerySet]) -> Catalogue:
     """Smoke runs: shrink the catalogue to the judged items of the selected queries."""
     keep = {j.item_id for qs in query_sets for j in qs.judgements}
     rows = [i for i, item in enumerate(cat.ids) if item in keep]
@@ -83,7 +87,7 @@ def run_experiment(
     }
     cat = ds.catalogue()
     if exp.dataset.judged_catalogue_only:
-        cat = _judged_only(cat, splits.values())
+        cat = judged_only(cat, splits.values())
     texts = dict(zip(cat.ids, cat.texts, strict=True))
     timings: dict[str, float] = {}
     runs: dict[str, dict[str, Run]] = {s: {} for s in exp.splits}
@@ -114,7 +118,7 @@ def run_experiment(
     if exp.rerank is not None:
         rr = exp.rerank
         scorer = bootstrap.cross_encoder(rr.model, batch_size=rr.batch_size,
-                                         max_length=rr.max_length)  # fmt: skip
+                                         max_length=rr.max_length, fp16=rr.fp16)  # fmt: skip
         for s, qs in splits.items():
             for name in rr.apply_to:
                 t0 = time.perf_counter()
@@ -122,14 +126,43 @@ def run_experiment(
                 runs[s][new] = rerank_run(new, runs[s][name], scorer, texts, qs, rr.depth)
                 timings[f"{new}.{s}.rerank_s"] = time.perf_counter() - t0
 
-    _write(out, exp, splits, runs, timings)
+    groups = {r.name: r.seed_group for r in exp.retrievers if r.seed_group}
+    _write(out, exp, splits, runs, timings, groups)
     log.info("experiment.done", results=str(out))
+    return out
+
+
+def _group_seeds(
+    per_run: dict[str, list[dict[str, float | str]]], groups: dict[str, str]
+) -> dict[str, list[dict[str, float | str]]]:
+    """Replace runs of one seed group by their per-query mean (training-seed averaging).
+
+    A run reranked from a seeded run (``name+rerank``) joins ``group+rerank``.
+    """
+    members: dict[str, list[str]] = {}
+    out: dict[str, list[dict[str, float | str]]] = {}
+    for name, rows_of_run in per_run.items():
+        base, _, suffix = name.partition("+")
+        group = groups.get(base)
+        if group is None:
+            out[name] = rows_of_run
+        else:
+            members.setdefault(group + (f"+{suffix}" if suffix else ""), []).append(name)
+    for group, names in members.items():
+        rows = []
+        for i, first in enumerate(per_run[names[0]]):
+            avg: dict[str, float | str] = {"query_id": first["query_id"]}
+            for key in first:
+                if key != "query_id":
+                    avg[key] = sum(float(per_run[n][i][key]) for n in names) / len(names)
+            rows.append(avg)
+        out[group] = rows
     return out
 
 
 def _write(
     out: Path, exp: RetrievalExperiment, splits: dict[str, QuerySet],
-    runs: dict[str, dict[str, Run]], timings: dict[str, float],
+    runs: dict[str, dict[str, Run]], timings: dict[str, float], groups: dict[str, str],
 ) -> None:  # fmt: skip
     rows: list[dict[str, Any]] = []
     summary: list[dict[str, Any]] = []
@@ -147,9 +180,10 @@ def _write(
                     {"split": s, "run": name, "query_id": qid, "rank": i, "item_id": item}
                     for i, item in enumerate(ranking[: exp.keep_top])
                 )
+        tested = _group_seeds(per_run, groups)
         pairs.extend(
             {"split": s, **asdict(p)}
-            for p in pairwise(per_run, exp.metrics, seed=exp.seed, resamples=exp.resamples)
+            for p in pairwise(tested, exp.metrics, seed=exp.seed, resamples=exp.resamples)
         )
     pd.DataFrame(rows).to_parquet(out / "per_query.parquet", index=False)
     pd.DataFrame(rankings).to_parquet(out / "rankings.parquet", index=False)

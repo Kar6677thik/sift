@@ -1,0 +1,12 @@
+# Smoke test of the ANN sweep. Not a result.
+name: smoke-ann
+split: dev
+k: 10
+repetitions: 1
+latency_queries: 20
+encode_fp16: false
+dataset: {query_limit: 200, judged_catalogue_only: true}
+indexes:
+  - {kind: flat, sweep: [0]}
+  - {kind: hnsw, hnsw_m: 8, ef_construction: 32, sweep: [16, 64]}
+  - {kind: ivfpq, nlist: 16, pq_m: 8, sweep: [1, 8]}
