@@ -78,6 +78,13 @@ class FileArtifactStore:
             msg = f"artifact {kind}/{digest} does not match its manifest"
             raise ArtifactError(msg)
 
+    def _intact(self, kind: str, digest: str) -> bool:
+        try:
+            self.verify(kind, digest)
+        except (ArtifactError, OSError, ValueError, KeyError):
+            return False
+        return True
+
     @contextmanager
     def create(self, kind: str, inputs: Mapping[str, Any]) -> Iterator[_Pending]:
         """Write files into ``pending.dir``; on success they are hashed and moved into place."""
@@ -97,8 +104,13 @@ class FileArtifactStore:
             }
             (work / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True), "utf-8")
             final = self._root / kind / digest
-            if final.exists():  # identical content already stored
+            if final.exists() and self._intact(kind, digest):  # identical content stored
                 shutil.rmtree(work)
+            elif final.exists():  # a damaged copy of the same content: replace it
+                broken = final.with_name(f".{digest}.broken-{work.name}")
+                final.rename(broken)
+                work.replace(final)
+                shutil.rmtree(broken, ignore_errors=True)
             else:
                 final.parent.mkdir(parents=True, exist_ok=True)
                 work.replace(final)
