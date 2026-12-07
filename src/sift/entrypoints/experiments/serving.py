@@ -62,6 +62,8 @@ def _ndcg(scores: dict[int, list[float]], item_ids: list[list[str]], qs: QuerySe
 
 def _effective_dtype(b: BackendConfig) -> str:
     """What actually ran: FP16 falls back to FP32 off the GPU (``bootstrap.serving_backend``)."""
+    if b.kind == "onnx-cross-encoder":
+        return b.dtype  # fp32 or int8, validated in BackendConfig
     on_gpu = b.device != "cpu" and bootstrap.device() == "cuda"
     return "fp16" if b.dtype == "fp16" and on_gpu else "fp32"
 
