@@ -181,6 +181,14 @@ class AnnIndexConfig(_Strict):
     pq_bits: int = 8
     sweep: list[int] = Field(default_factory=lambda: [0])  # efSearch or nprobe values
 
+    @model_validator(mode="after")
+    def _positive_sweep(self) -> AnnIndexConfig:
+        """Search parameters (efSearch, nprobe) must be >= 1; only flat may keep 0."""
+        if self.kind != "flat" and (not self.sweep or min(self.sweep) < 1):
+            msg = f"{self.kind} needs a sweep of positive efSearch/nprobe values, got {self.sweep}"
+            raise ValueError(msg)
+        return self
+
 
 class AnnExperiment(_Strict):
     """Recall-vs-QPS sweep for ANN indexes over one embedding model's catalogue vectors."""

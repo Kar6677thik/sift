@@ -97,3 +97,9 @@ def test_training_plan_names_and_rerank_targets() -> None:
     assert plan.rerank is not None
     assert plan.rerank.apply_to == ["bm25", "random@s1"]
     assert plan.retrievers[1].model == "/m/random/1"
+
+
+def test_non_flat_index_needs_a_positive_sweep() -> None:
+    with pytest.raises(ValidationError, match="positive"):
+        AnnExperiment.model_validate({"name": "x", "indexes": [{"kind": "ivfpq"}]})
+    AnnExperiment.model_validate({"name": "x", "indexes": [{"kind": "flat"}]})
