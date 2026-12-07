@@ -60,6 +60,6 @@ class LlmSummariser:
             texts = self._tok.batch_decode(gen[:, enc["input_ids"].shape[1] :],
                                            skip_special_tokens=True)  # fmt: skip
             for i, t in zip(idx, texts, strict=True):
-                out[i] = " ".join(t.split())
+                out[i] = " ".join(t.replace("**", "").split())  # drop markdown bold
         self.seconds += time.perf_counter() - t0
         return out
