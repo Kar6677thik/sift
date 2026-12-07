@@ -19,9 +19,17 @@ class CrossEncoderScorer:
     """Implements ``PairScorer``; returns raw relevance logits."""
 
     def __init__(
-        self, name: str, *, device: str | None = None, batch_size: int = 128, max_length: int = 256
+        self,
+        name: str,
+        *,
+        device: str | None = None,
+        batch_size: int = 128,
+        max_length: int = 256,
+        fp16: bool = False,
     ) -> None:
         self._model = CrossEncoder(name, device=device, max_length=max_length)
+        if fp16:
+            self._model.half()
         self._batch = batch_size
 
     def score(self, query: str, documents: Sequence[str]) -> list[float]:
