@@ -1,0 +1,4 @@
+config,ndcg@10,diff_vs_base,ci_low,ci_high,p_value,within_tolerance
+naive,0.7290173392767377,0.0,0.0,0.0,1.0,True
++batched+single-forward,0.7290173392767377,0.0,0.0,0.0,1.0,True
++prefix-kv,0.7290173392767377,0.0,0.0,0.0,1.0,True

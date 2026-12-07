@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "/tmp/venv/bin/sift",
+    "serving",
+    "experiments/m4-serving-qwen-cpu.yaml",
+    "--dataset",
+    "f26a1cf5722d2cf0",
+    "--results",
+    "/tmp/sift/results"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU @ 2.20GHz",
+  "cpu_count": 4,
+  "git_commit": "e7b68b5165bec58a0c32bc79ffe2513f53d4dcf4",
+  "gpu": {},
+  "host": "kaggle",
+  "nvidia_driver": "",
+  "os": "Linux-6.18.55+-x86_64-with-glibc2.39",
+  "packages": {
+    "bm25s": "0.3.17",
+    "faiss-cpu": "1.16.1",
+    "fastapi": "0.165.2",
+    "numpy": "2.5.5",
+    "onnxruntime": "1.32.0",
+    "sentence-transformers": "6.3.0",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.26.0",
+    "uvicorn": "0.55.0"
+  },
+  "python": "3.12.3",
+  "ram_gb": 31.3
+}
