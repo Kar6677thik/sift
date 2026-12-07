@@ -51,7 +51,7 @@ def throughput_table(thr: pd.DataFrame, quality: pd.DataFrame, hourly_usd: float
             f"{g.gc_max_ms.median():.1f}", f"{float(qr['ndcg@10']):.4f}", delta,
         ])  # fmt: skip
     header = ["config", "text", "pairs/s median [min–max]", "vs first", "$ / 1M pairs",
-              "closed-loop p50/p95/p99 ms", "max GC pause ms", "NDCG@10",
+              "closed-loop p50/p95/p99 ms", "median per-rep max GC pause ms", "NDCG@10",
               "Δ vs first [95% CI]"]  # fmt: skip
     return md_table(header, rows)
 
@@ -64,10 +64,11 @@ def latency_table(lat: pd.DataFrame) -> str:
             str(point), str(name), f"{g.rps.iloc[0]:.1f}",
             f"{g.lat_p50_ms.median():.1f}", f"{g.lat_p95_ms.median():.1f}",
             f"{g.lat_p99_ms.median():.1f}", fmt_spread(g.lat_p99_ms),
+            f"{int(g.completed.min())}–{int(g.completed.max())}",
             str(int(g.rejected.sum())), f"{g.gc_p99_ms.median():.2f}",
         ])  # fmt: skip
     header = ["point", "config", "req/s", "p50 ms", "p95 ms", "p99 ms", "p99 [min–max]",
-              "rejected (all reps)", "GC pause p99 ms"]  # fmt: skip
+              "completed per rep", "rejected (all reps)", "GC pause p99 ms"]  # fmt: skip
     return md_table(header, rows)
 
 
