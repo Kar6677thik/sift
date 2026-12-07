@@ -169,6 +169,17 @@ whose caller gave up while it was still queued is dropped before it reaches the 
 are no network calls inside the online path except the HTTP request itself, so retries do not
 apply there.
 
+Two limits are deliberately left to the platform rather than the application. First, the API
+caps each request body (2 MiB, and 256 documents of at most 4,096 characters for `/rerank`) but
+does not cap how many bodies are parsed at once; concurrency is bounded by the server's
+connection limit and the pod's CPU and memory limits, and an ingress or service mesh should
+enforce per-client rate limits in front of it. Second, optional hybrid BM25 calls and BM25
+fallback calls (dense failed) share one lexical worker pool. Under a hybrid-heavy load a
+fallback can therefore wait behind hybrid work and hit its own deadline, which returns 503 rather
+than a slow answer. We accept that: a second pool would only move the contention, and the BM25
+deadline keeps the wait bounded. Splitting the pools is the change to make if the load test shows
+fallback 503s while dense is down.
+
 ## 6. Capacity estimates
 
 | Quantity | Estimate |

@@ -49,7 +49,8 @@ def pin_commit(commit: str) -> None:
     refs = dict(reversed(line.split("	")) for line in listed.splitlines() if line.strip())
     # an annotated tag lists its object and the peeled commit (``^{}``); a lightweight one only
     remote_target = refs.get(f"refs/tags/{tag}^{{}}", refs.get(f"refs/tags/{tag}"))
-    local = git("rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}", check=False).strip()
+    ref = f"refs/tags/{tag}"  # fully qualified, so a same-named branch never matches
+    local = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).strip()
     if local and local != commit:
         msg = f"local tag {tag} points to {local}, not {commit}"
         raise SystemExit(msg)
@@ -58,11 +59,11 @@ def pin_commit(commit: str) -> None:
             msg = f"tag {tag} on origin points to {remote_target}, not {commit}"
             raise SystemExit(msg)
         if not local:  # a local tag for the same commit may be another tag object: keep it
-            git("fetch", "origin", "tag", tag, "--no-tags", timeout=GIT_NET_S)
+            git("fetch", "origin", f"{ref}:{ref}", "--no-tags", timeout=GIT_NET_S)
         return  # origin already pins the commit
     if not local:
         git("tag", "-a", tag, commit, "-m", f"Source of a Kaggle run at {commit[:7]}")
-    git("push", "origin", tag, timeout=GIT_NET_S)  # the local tag stays for a later retry
+    git("push", "origin", ref, timeout=GIT_NET_S)  # the local tag stays for a later retry
 
 
 def git(*args: str, timeout: float | None = None, check: bool = True) -> str:

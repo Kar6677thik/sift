@@ -95,4 +95,14 @@ if [ "$code" != 28 ]; then
   echo "expected the unlabelled client to time out (curl 28), got: $code" >&2
   exit 1
 fi
+# Positive control from the same source and destination: label the probe namespace (the
+# ingress rule admits namespaces labelled sift.io/client) and the same request must now succeed,
+# so the timeout above was the policy and not a route that fails from that namespace.
+echo "--- same probe after labelling its namespace (must succeed)"
+kubectl label namespace sift-probe sift.io/client=true >/dev/null
+code=$(client sift-probe admitted '{}' "http://$ip/$QUERY")
+if [ "$code" != 0 ]; then
+  echo "probe namespace still cannot reach the service once admitted: curl exit $code" >&2
+  exit 1
+fi
 echo "kind smoke passed"
