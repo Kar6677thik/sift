@@ -103,3 +103,16 @@ def test_non_flat_index_needs_a_positive_sweep() -> None:
     with pytest.raises(ValidationError, match="positive"):
         AnnExperiment.model_validate({"name": "x", "indexes": [{"kind": "ivfpq"}]})
     AnnExperiment.model_validate({"name": "x", "indexes": [{"kind": "flat"}]})
+
+
+def test_rerank_and_fuse_targets_must_exist() -> None:
+    base = {"name": "x", "retrievers": [{"name": "bm25", "kind": "bm25"}]}
+    with pytest.raises(ValidationError, match="name no retriever"):
+        RetrievalExperiment.model_validate(base | {"rerank": {"apply_to": ["dense"]}})
+    fuse = {"name": "x", "retrievers": [{"name": "h", "kind": "rrf", "fuse": ["bm25", "dense"]}]}
+    with pytest.raises(ValidationError, match="name no retriever"):
+        RetrievalExperiment.model_validate(fuse)
+    with pytest.raises(ValidationError, match="name no retriever"):
+        TrainingExperiment.model_validate(
+            _training(evaluation=base | {"rerank": {"apply_to": ["z"]}})
+        )

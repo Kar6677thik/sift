@@ -78,6 +78,11 @@ class RetrievalExperiment(_Strict):
         """Runs are keyed by name, so a duplicate would silently overwrite a run."""
         names = [r.name for r in self.retrievers]
         reranked = list(self.rerank.apply_to) if self.rerank is not None else []
+        fused = [f for r in self.retrievers for f in r.fuse]
+        unknown = sorted({n for n in reranked + fused if n not in names})
+        if unknown:  # fail at load time, not after hours of embedding
+            msg = f"rerank/fuse targets that name no retriever: {unknown}"
+            raise ValueError(msg)
         runs = names + [n + RERANK_SUFFIX for n in reranked]  # what runs[...] is keyed by
         # what significance tests are keyed by: plain runs, plus one entry per seed group
         group_of = {r.name: r.seed_group for r in self.retrievers if r.seed_group}
