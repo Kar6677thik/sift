@@ -13,25 +13,29 @@ import subprocess
 import sys
 from pathlib import Path
 
-# (experiment-name prefix, report module, extra args, file that marks the run as complete)
-ROUTES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
-    ("m1-", "analysis.retrieval_tables", (), "timings.json"),
-    ("m2-ann", "analysis.ann_report", (), "timings.json"),
-    ("m2-negatives", "analysis.training_report", (), "training.json"),
-    ("m2-negatives", "analysis.retrieval_tables", (), "timings.json"),
-    ("m3-", "analysis.serving_report", (), "throughput.csv"),
-    ("m4-", "analysis.serving_report", (), "throughput.csv"),
-    ("m5-", "analysis.serving_report", ("--pareto",), "throughput.csv"),
-    ("m6-", "analysis.e2e_report", (), "summary.csv"),
-)
+# (experiment-name prefix, report module, extra args, every input the report reads). A run
+# missing any input stopped early and is skipped rather than failing the whole regeneration.
+RETRIEVAL = ("summary.csv", "pairwise.csv", "timings.json")
+SERVING = ("throughput.csv", "quality.csv", "workload.json")
+ROUTES: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("m1-", "analysis.retrieval_tables", (), RETRIEVAL),
+    ("m2-ann", "analysis.ann_report", (), ("sweep.csv", "build.csv", "timings.json")),
+    ("m2-negatives", "analysis.training_report", (),
+     ("training.json", "timings.json", "seed_spread.csv", "per_query.parquet")),
+    ("m2-negatives", "analysis.retrieval_tables", (), RETRIEVAL),
+    ("m3-", "analysis.serving_report", (), SERVING),
+    ("m4-", "analysis.serving_report", (), SERVING),
+    ("m5-", "analysis.serving_report", ("--pareto",), SERVING),
+    ("m6-", "analysis.e2e_report", (), ("summary.csv", "offline.json")),
+)  # fmt: skip
 
 
 def plan(root: Path) -> list[tuple[Path, str, tuple[str, ...]]]:
     """Every (run directory, report module, args) to execute, in a stable order."""
     jobs = []
     for run in sorted(p for p in root.glob("*/*") if p.is_dir()):
-        for prefix, module, extra, marker in ROUTES:
-            if run.parent.name.startswith(prefix) and (run / marker).is_file():
+        for prefix, module, extra, needs in ROUTES:
+            if run.parent.name.startswith(prefix) and all((run / f).is_file() for f in needs):
                 jobs.append((run, module, extra))
     return jobs
 

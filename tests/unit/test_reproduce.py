@@ -19,9 +19,11 @@ def _run(root: Path, name: str, *files: str) -> Path:
 
 
 def test_routes_complete_runs_and_skips_partial(tmp_path: Path) -> None:
-    neg = _run(tmp_path, "m2-negatives", "training.json", "timings.json")
-    m5 = _run(tmp_path, "m5-compression-gpu", "throughput.csv")
-    _run(tmp_path, "m6-e2e-gpu")  # crashed before writing summary.csv
+    neg = _run(tmp_path, "m2-negatives", "training.json", "timings.json", "seed_spread.csv",
+               "per_query.parquet", "summary.csv", "pairwise.csv")  # fmt: skip
+    m5 = _run(tmp_path, "m5-compression-gpu", "throughput.csv", "quality.csv", "workload.json")
+    _run(tmp_path, "m6-e2e-gpu", "summary.csv")  # stopped before offline.json
+    _run(tmp_path, "m3-serving-minilm-gpu", "throughput.csv")  # stopped before quality.csv
     jobs = plan(tmp_path)
     assert (neg, "analysis.training_report", ()) in jobs
     assert (neg, "analysis.retrieval_tables", ()) in jobs

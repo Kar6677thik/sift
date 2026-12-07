@@ -67,7 +67,8 @@ def sh(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = 
     """
     log("$ " + " ".join(cmd))
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, bufsize=1)  # fmt: skip
+                            stderr=subprocess.PIPE, text=True, bufsize=1,
+                            encoding="utf-8", errors="replace")  # fmt: skip
     out: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
     err: collections.deque[str] = collections.deque(maxlen=TAIL_LINES)
     readers = [threading.Thread(target=_pump, args=(proc.stdout, out)),
