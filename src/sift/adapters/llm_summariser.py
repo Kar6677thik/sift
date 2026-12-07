@@ -61,7 +61,7 @@ class LlmSummariser:
         """Summaries in input order (sorted by length internally to limit padding)."""
         try:
             return self._summarise(docs)
-        except RuntimeError as exc:  # e.g. CUDA OOM inside generate
+        except (RuntimeError, ValueError) as exc:  # e.g. CUDA OOM, bad generation config
             msg = "summary generation failed"
             raise DependencyUnavailableError(msg) from exc
 
