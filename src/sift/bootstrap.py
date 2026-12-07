@@ -137,8 +137,8 @@ def _onnx_backend(model: str, tok: Any, *, dtype: str, max_length: int) -> Scori
             # Quantise a private snapshot and name the result by the snapshot's own digest, so a
             # concurrent fp32 re-publish cannot pair one graph's int8 with another's digest.
             snap = cache / f".{fp32.stem}.{os.getpid()}.snapshot.onnx"
-            shutil.copyfile(fp32, snap)
             try:
+                shutil.copyfile(fp32, snap)
                 path = cache / f"{fp32.stem}.{file_sha256(snap)[:16]}.int8.onnx"
                 if not path.is_file():
                     publish_atomically(path, lambda tmp: quantize_int8(snap, tmp))
