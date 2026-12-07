@@ -98,7 +98,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/sift/entrypoints/cli.py" = ["PLR0913", "PLR0917", "FBT001", "FBT002", "B008"]  # CLI options
-"src/sift/adapters/st_*.py" = ["PLR0913"]  # model factories take keyword-only knobs
+"src/sift/adapters/st_*.py" = ["PLR0913"]
+"src/sift/serving/backends.py" = ["PLR0913"]  # model wrappers take keyword-only knobs  # model factories take keyword-only knobs
 "src/sift/application/ports.py" = ["D102"]  # protocol members are documented by the class
 "src/sift/application/retrieve.py" = ["PLR0913", "PLR0917", "D102"]  # use cases take their ports
 "src/sift/entrypoints/experiments/**" = ["PLR0913", "PLR0917", "C901", "PLR0915", "S311"]  # experiment wiring
