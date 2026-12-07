@@ -200,7 +200,8 @@ def run_serving(exp: ServingExperiment, *, dataset_digest: str, store_root: Path
         quality[cfg.name] = _ndcg(scores, item_ids, qs, qids)
         b = cfg.backend or exp.backend
         thr_rows.extend({"config": cfg.name, "options": opts.label(), "model": b.model,
-                         "dtype": _effective_dtype(b), "text": cfg.text, **r} for r in rows)  # fmt: skip
+                         "dtype": _effective_dtype(b), "text": cfg.text,
+                         **r} for r in rows)  # fmt: skip
 
     thr = pd.DataFrame(thr_rows)
     med: dict[str, float] = {
