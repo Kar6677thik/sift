@@ -12,7 +12,8 @@ Usage::
    start if the mounted marker names a different commit or the unpacked tree's digest differs
    from the one computed here from the archive.
 
-Refuses to run with uncommitted changes, so every result traces to a commit (ADR-0002).
+Refuses to run with uncommitted changes, so every result traces to a commit (ADR-0002), and
+tags that commit as ``run/<sha7>`` on the remote so it outlives its feature branch.
 """
 
 import argparse
@@ -32,6 +33,18 @@ MAX_RUNTIME_S = 11 * 3600  # Kaggle sessions stop at 12 h
 DATASET_READY_TIMEOUT_S = 20 * 60
 DATASET_POLL_S = 20
 NEXT_PAGE = "Next Page Token = "
+
+
+def pin_commit(commit: str) -> None:
+    """Tag and push ``run/<sha7>`` so the exact source stays reachable after squash-merges.
+
+    Result manifests record this commit; a feature branch's commits disappear once it is
+    squash-merged and deleted, the tag does not.
+    """
+    tag = f"run/{commit[:7]}"
+    if not git("tag", "--list", tag).strip():
+        git("tag", "-a", tag, commit, "-m", f"Source of a Kaggle run at {commit[:7]}")
+    git("push", "origin", tag)
 
 
 def git(*args: str) -> str:
@@ -164,6 +177,7 @@ def main() -> None:
         msg = "commit your changes first: results must trace to a commit"
         raise SystemExit(msg)
     commit = git("rev-parse", "HEAD").strip()
+    pin_commit(commit)
     work = Path(tempfile.mkdtemp(prefix="sift-kaggle-"))
     try:
         digest = publish_source(args.user, commit, work)
