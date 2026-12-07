@@ -135,6 +135,38 @@ def serving(
     typer.echo(str(out))
 
 
+@app.command()
+def index(
+    dataset: str = typer.Option(..., help="Dataset artifact digest"),
+    model: str = typer.Option("BAAI/bge-small-en-v1.5", help="Encoder (Hub id or local path)"),
+    query_prefix: str = typer.Option("bge"),
+    kind: str = typer.Option("hnsw", help="flat | hnsw | ivfpq"),
+) -> None:
+    """Offline item tower: embed the catalogue and store the ANN index (nightly rebuild)."""
+    from sift import bootstrap  # noqa: PLC0415
+    from sift.adapters.faiss_index import IndexSpec  # noqa: PLC0415
+
+    store = bootstrap.artifact_store(Settings().artifacts_dir)
+    digest, report = bootstrap.index_artifact(
+        store, dataset, model=model, query_prefix=query_prefix, spec=IndexSpec(kind)
+    )
+    log.info("index.ready", digest=digest, items=report.items, embed_s=round(report.embed_s, 1),
+             index_s=round(report.index_s, 1))  # fmt: skip
+    typer.echo(digest)
+
+
+@app.command()
+def serve() -> None:
+    """Run the search API (configuration from SIFT_* environment variables)."""
+    import uvicorn  # noqa: PLC0415
+
+    from sift import bootstrap  # noqa: PLC0415
+
+    settings = Settings()
+    uvicorn.run(bootstrap.search_app(settings), host=settings.host, port=settings.port,
+                log_config=None, access_log=False)  # fmt: skip
+
+
 def main() -> None:
     """Console-script entry point."""
     app()
