@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from sift.serving.backends import CrossEncoderBackend, YesNoLlmBackend
+from sift.serving.onnx_backend import OnnxCrossEncoderBackend, export, quantize_int8
 from sift.serving.options import EngineOptions
 from tests import tiny_models
 
@@ -67,3 +68,19 @@ def test_label() -> None:
     assert NAIVE.label() == "fb1"
     assert EngineOptions(forward_batch=8, gc_freeze=True).label() == "fb8+gc-freeze"
 
+
+def test_onnx_backend_matches_torch(tok, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    model = tiny_models.cross_encoder(len(tok))
+    torch_be = CrossEncoderBackend(model, tok, device="cpu")
+    export(model, tok, tmp_path / "m.onnx")
+    quantize_int8(tmp_path / "m.onnx", tmp_path / "m.int8.onnx")
+    opts = EngineOptions(forward_batch=4, batch_tokenize=True)
+    expected = torch_be.score_groups(GROUPS, opts)
+    got = OnnxCrossEncoderBackend(tmp_path / "m.onnx", tok).score_groups(GROUPS, opts)
+    for a, b in zip(expected, got, strict=True):
+        np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-4)
+    q = OnnxCrossEncoderBackend(tmp_path / "m.int8.onnx", tok).score_groups(GROUPS, opts)
+    assert [len(s) for s in q] == [4, 3, 0]
+    assert np.isfinite([x for s in q for x in s]).all()
+    # int8 quality is measured on the real model in the benchmark; here only the mechanics
+    assert (tmp_path / "m.int8.onnx").stat().st_size < (tmp_path / "m.onnx").stat().st_size
