@@ -75,7 +75,7 @@ def _texts(
     tag = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
     known = _read_index(index)
     if tag in known:
-        cached = _load_summaries(store, known[tag])
+        cached = _load_summaries(store, **known[tag])
         if cached is not None:
             return cached
     # the one-off cost includes loading the model and publishing the artifact
@@ -85,21 +85,23 @@ def _texts(
         pd.DataFrame({"item_id": ids, "summary": summaries}).to_parquet(
             art.dir / "summaries.parquet", index=False
         )
-        seconds = time.perf_counter() - t0
-        write_json(art.dir / "cost.json", {"seconds": seconds})
-    known[tag] = art.digest
+    # measured after publication (hashing included); kept in the index, not the artifact,
+    # because writing it into the artifact would change its digest
+    seconds = time.perf_counter() - t0
+    known[tag] = {"digest": art.digest, "seconds": seconds}
     write_json(index, known)
     log.info("summaries.ready", digest=art.digest, seconds=round(seconds))
     return dict(zip(ids, summaries, strict=True)), seconds
 
 
-def _load_summaries(store: FileArtifactStore, digest: str) -> tuple[dict[str, str], float] | None:
+def _load_summaries(
+    store: FileArtifactStore, *, digest: str, seconds: float
+) -> tuple[dict[str, str], float] | None:
     """A verified cache hit, or ``None`` when anything about the artifact is off (regenerate)."""
     try:
         store.verify("summaries", digest)
         art_dir = store.path("summaries", digest)
         df = pd.read_parquet(art_dir / "summaries.parquet")
-        seconds = float(json.loads((art_dir / "cost.json").read_text(encoding="utf-8"))["seconds"])
         texts = dict(zip(df["item_id"], df["summary"], strict=True))
     except (ArtifactError, OSError, ValueError, KeyError, TypeError) as exc:
         log.warning("summaries.cache_invalid", digest=digest, error=repr(exc))
@@ -108,7 +110,7 @@ def _load_summaries(store: FileArtifactStore, digest: str) -> tuple[dict[str, st
     return texts, seconds
 
 
-def _read_index(path: Path) -> dict[str, str]:
+def _read_index(path: Path) -> dict[str, Any]:
     """Lookup table only (one writer per store): unreadable means regenerate, not fail."""
     if not path.is_file():
         return {}
@@ -119,7 +121,18 @@ def _read_index(path: Path) -> dict[str, str]:
         return {}
     if not isinstance(known, dict):
         return {}
-    return {k: v for k, v in known.items() if isinstance(k, str) and isinstance(v, str)}
+    return {k: v for k, v in known.items() if _valid_entry(v)}
+
+
+def _valid_entry(entry: object) -> bool:
+    """``{"digest": str, "seconds": number}``; anything else is a miss."""
+    return (
+        isinstance(entry, dict)
+        and set(entry) == {"digest", "seconds"}
+        and isinstance(entry["digest"], str)
+        and isinstance(entry["seconds"], int | float)
+        and not isinstance(entry["seconds"], bool)
+    )
 
 
 def _ndcg(scores: dict[int, list[float]], item_ids: list[list[str]], qs: QuerySet,

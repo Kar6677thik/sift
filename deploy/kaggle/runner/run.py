@@ -163,7 +163,7 @@ def install() -> str:
     return py
 
 
-FETCH_DEADLINE_S = 2400
+FETCH_DEADLINE_S = int(os.environ.get("SIFT_FETCH_DEADLINE_S", "2400"))
 FETCH_ATTEMPTS = 6
 FETCH_BACKOFF_S = 10.0
 
@@ -172,14 +172,16 @@ def download(url: str, dest: Path) -> None:
     """Bounded, jittered retries under one deadline for all attempts (a GET is idempotent).
 
     HTTP/1.1 avoids GitHub's intermittent HTTP/2 resets; a stall (<10 KB/s for 60 s) aborts an
-    attempt, while a slow but moving download may use the remaining time.
+    attempt, while a slow but moving download may use the remaining time. Later attempts resume
+    the partial file (``-C -``); the caller still verifies the sha256.
     """
+    dest.unlink(missing_ok=True)
     deadline = time.monotonic() + FETCH_DEADLINE_S
     for attempt in range(FETCH_ATTEMPTS):
         left = int(deadline - time.monotonic())
         if left <= 0:
             break
-        r = sh(["curl", "-sSfL", "--http1.1", "--speed-limit", "10240", "--speed-time", "60",
+        r = sh(["curl", "-sSfL", "--http1.1", "-C", "-", "--speed-limit", "10240", "--speed-time", "60",
                 "--max-time", str(left), "-o", str(dest), url], check=False)  # fmt: skip
         if r.returncode == 0:
             return

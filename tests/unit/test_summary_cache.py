@@ -58,6 +58,6 @@ def test_damaged_cache_regenerates(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     _texts("llm-summary", fields, exp, store, "d", index)
     assert _FakeSummariser.loads == loads + 1
     tag = next(iter(json.loads(index.read_text(encoding="utf-8"))))
-    index.write_text(json.dumps({tag: None}), encoding="utf-8")
+    index.write_text(json.dumps({tag: {"digest": None, "seconds": 1.0}}), encoding="utf-8")
     _texts("llm-summary", fields, exp, store, "d", index)
     assert _FakeSummariser.loads == loads + 2
