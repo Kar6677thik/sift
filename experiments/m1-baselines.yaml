@@ -1,0 +1,19 @@
+# M1 baselines: BM25, zero-shot bi-encoder, their RRF hybrid, each reranked by the MiniLM
+# cross-encoder. Full 482k-item catalogue, dev (1,000) and test (8,956) queries.
+name: m1-baselines
+seed: 1234
+splits: [dev, test]
+k: 500
+keep_top: 100
+resamples: 10000
+retrievers:
+  - {name: bm25, kind: bm25}
+  - {name: zeroshot-bge-small, kind: dense, model: BAAI/bge-small-en-v1.5, query_prefix: bge}
+  - {name: hybrid, kind: rrf, fuse: [bm25, zeroshot-bge-small]}
+rerank:
+  model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  depth: 100
+  apply_to: [bm25, zeroshot-bge-small, hybrid]
+  batch_size: 256
+  max_length: 256
+metrics: [ndcg@10, recall@100, recall@500, mrr@10]

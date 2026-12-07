@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import platform
+from pathlib import Path
 
 import structlog
 import typer
@@ -25,6 +26,47 @@ def _root() -> None:
 def version() -> None:
     """Print the package version and Python runtime."""
     log.info("sift.version", version=__version__, python=platform.python_version())
+
+
+@app.command()
+def prepare(
+    raw_dir: Path = typer.Option(Path("data/esci"), help="Directory with the ESCI parquet files"),
+    dev_size: int = typer.Option(1000, help="Train queries moved to the dev split"),
+    seed: int = typer.Option(1234),
+) -> None:
+    """Clean ESCI and write the versioned dataset artifact; prints its digest."""
+    from sift.adapters.esci import prepare as run  # noqa: PLC0415 - heavy imports on demand
+    from sift.bootstrap import artifact_store  # noqa: PLC0415
+
+    store = artifact_store(Settings().artifacts_dir)
+    digest = run(raw_dir, store, dev_size=dev_size, seed=seed)
+    log.info("dataset.ready", digest=digest)
+    typer.echo(digest)
+
+
+@app.command()
+def retrieval(
+    config: Path = typer.Argument(..., exists=True, help="experiments/<name>.yaml"),
+    dataset: str = typer.Option(..., help="Dataset artifact digest from `sift prepare`"),
+    results: Path = typer.Option(Path("results")),
+) -> None:
+    """Run a retrieval experiment and write raw results."""
+    from sift.entrypoints.experiments.config import (  # noqa: PLC0415
+        RetrievalExperiment,
+        load_yaml,
+    )
+    from sift.entrypoints.experiments.retrieval import run_experiment  # noqa: PLC0415
+
+    raw = load_yaml(config)
+    exp = RetrievalExperiment.model_validate(raw)
+    out = run_experiment(
+        exp,
+        dataset_digest=dataset,
+        store_root=Settings().artifacts_dir,
+        results_root=results,
+        raw_config=raw,
+    )
+    typer.echo(str(out))
 
 
 def main() -> None:

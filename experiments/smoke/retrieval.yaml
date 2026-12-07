@@ -1,0 +1,12 @@
+# Laptop smoke test: 30 queries, judged-only catalogue. Not a result.
+name: smoke-retrieval
+seed: 1234
+k: 100
+keep_top: 20
+resamples: 500
+dataset: {query_limit: 30, judged_catalogue_only: true}
+retrievers:
+  - {name: bm25, kind: bm25}
+  - {name: zeroshot, kind: dense, model: BAAI/bge-small-en-v1.5, query_prefix: bge}
+  - {name: hybrid, kind: rrf, fuse: [bm25, zeroshot]}
+rerank: {depth: 20, apply_to: [hybrid], batch_size: 32}
