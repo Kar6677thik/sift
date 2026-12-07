@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# kind smoke test of the demo overlay, run in CI after the image build.
+# The image goes through a local registry so the Deployment references it by digest, exactly
+# as a production overlay would. Checks: rollout, /search through the Service from an allowed
+# client pod, and that the default-deny NetworkPolicy blocks an unlabelled pod.
+set -euo pipefail
+
+IMAGE=${1:?usage: smoke.sh <local image tag>}
+KIND=${KIND:-kind}
+REG_NAME=kind-registry
+REG_PORT=5001
+REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
+CURL_IMAGE=curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+docker run -d --restart=always -p "127.0.0.1:${REG_PORT}:5000" --name "$REG_NAME" "$REGISTRY_IMAGE"
+cat > "$WORK/kind.yaml" <<YAML
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+YAML
+"$KIND" create cluster --name sift --config "$WORK/kind.yaml" --wait 120s
+for node in $("$KIND" get nodes --name sift); do
+  docker exec "$node" mkdir -p "/etc/containerd/certs.d/localhost:${REG_PORT}"
+  printf '[host."http://%s:5000"]\n' "$REG_NAME" |
+    docker exec -i "$node" cp /dev/stdin "/etc/containerd/certs.d/localhost:${REG_PORT}/hosts.toml"
+done
+docker network connect kind "$REG_NAME"
+
+docker tag "$IMAGE" "localhost:${REG_PORT}/sift:smoke"
+docker push "localhost:${REG_PORT}/sift:smoke"
+DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "localhost:${REG_PORT}/sift:smoke" | cut -d@ -f2)
+echo "deploying localhost:${REG_PORT}/sift@${DIGEST}"
+
+mkdir -p "$WORK/overlay"
+cp -r deploy "$WORK/deploy"
+cat > "$WORK/overlay/kustomization.yaml" <<YAML
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../deploy/k8s/overlays/demo
+images:
+  - name: sift
+    newName: localhost:${REG_PORT}/sift
+    digest: ${DIGEST}
+YAML
+kubectl apply -k "$WORK/overlay"
+kubectl -n sift rollout status deploy/sift-search --timeout=180s
+kubectl -n sift get pods -o wide
+
+client() {  # client <name> <labels-json> -> exit code of curl inside the pod
+  local name=$1 labels=$2
+  kubectl -n sift run "$name" --image="$CURL_IMAGE" --restart=Never --overrides="$(cat <<JSON
+{"metadata": {"labels": $labels},
+ "spec": {"securityContext": {"runAsNonRoot": true, "runAsUser": 100,
+                              "seccompProfile": {"type": "RuntimeDefault"}},
+          "containers": [{"name": "$name", "image": "$CURL_IMAGE",
+            "command": ["curl", "-sS", "--fail", "--max-time", "5",
+                        "http://sift-search/search?q=red%20running%20shoes&k=3"],
+            "securityContext": {"allowPrivilegeEscalation": false,
+                                "capabilities": {"drop": ["ALL"]}}}]}}
+JSON
+)"
+  kubectl -n sift wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=60s ||
+    kubectl -n sift wait --for=jsonpath='{.status.phase}'=Failed "pod/$name" --timeout=5s || true
+  kubectl -n sift logs "$name" || true
+  [ "$(kubectl -n sift get pod "$name" -o jsonpath='{.status.phase}')" = Succeeded ]
+}
+
+echo "--- allowed client"
+client allowed '{"sift.io/client": "true"}'
+kubectl -n sift logs allowed | grep -q '"results"'
+echo "--- unlabelled client (must be blocked by NetworkPolicy)"
+if client blocked '{}'; then
+  echo "NetworkPolicy did not block an unlabelled client" >&2
+  exit 1
+fi
+echo "kind smoke passed"

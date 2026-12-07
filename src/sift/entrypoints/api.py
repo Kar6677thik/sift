@@ -13,7 +13,10 @@ from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
     Counter,
+    GCCollector,
     Histogram,
+    PlatformCollector,
+    ProcessCollector,
     generate_latest,
 )
 from pydantic import BaseModel, Field
@@ -40,6 +43,9 @@ class Metrics:
 
     def __init__(self) -> None:
         self.registry = CollectorRegistry()
+        ProcessCollector(registry=self.registry)  # USE: CPU seconds, RSS, open fds
+        GCCollector(registry=self.registry)
+        PlatformCollector(registry=self.registry)
         self.requests = Counter("sift_requests_total", "Requests", ["endpoint", "status"],
                                 registry=self.registry)  # fmt: skip
         self.latency = Histogram("sift_request_seconds", "Request latency", ["endpoint"],

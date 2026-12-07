@@ -1,0 +1,12 @@
+# Demo overlay used by the CI kind smoke test: hashing encoder over the bundled 40-item
+# catalogue, no models, no artifacts. CI appends an `images:` entry with the built digest.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sift
+resources:
+  - ../../base
+configMapGenerator:
+  - name: sift-config
+    literals:
+      - SIFT_DEMO=true
+      - SIFT_LOG_JSON=true
