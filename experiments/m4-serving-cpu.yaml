@@ -1,0 +1,29 @@
+# M3/M4 CPU serving ablation on the 4-vCPU Kaggle VM (no GPU): MiniLM-L6 torch baseline and
+# optimised path, then ONNX Runtime FP32 and dynamic INT8 with the same batching.
+name: m4-serving-cpu
+seed: 1234
+backend: {kind: cross-encoder, model: cross-encoder/ms-marco-MiniLM-L-6-v2, dtype: fp32, max_length: 256, device: cpu}
+split: dev
+queries: 300
+concurrency: 8
+repetitions: 3
+warmup_requests: 10
+latency_points:
+  - {ref: naive, load: 0.8}
+  - {ref: best, load: 0.5}
+latency_duration_s: 30
+quality_tolerance: 0.005
+hourly_cost_usd: 0.19
+hourly_cost_source: "assumption: GCP us-central1 on-demand list price of n1-standard-4 (4 vCPU) $0.19/h"
+configs:
+  - {name: naive}
+  - {name: +batched-forward, options: {forward_batch: 32}}
+  - {name: +batch-tokenize, options: {forward_batch: 32, batch_tokenize: true}}
+  - {name: +micro-batch+buckets, options: {forward_batch: 32, batch_tokenize: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true}}
+  - {name: +gc-freeze, options: {forward_batch: 32, batch_tokenize: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true, gc_freeze: true}}
+  - name: +onnx-fp32
+    options: {forward_batch: 32, batch_tokenize: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true, gc_freeze: true}
+    backend: {kind: onnx-cross-encoder, model: cross-encoder/ms-marco-MiniLM-L-6-v2, dtype: fp32, max_length: 256, device: cpu}
+  - name: +onnx-int8
+    options: {forward_batch: 32, batch_tokenize: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true, gc_freeze: true}
+    backend: {kind: onnx-cross-encoder, model: cross-encoder/ms-marco-MiniLM-L-6-v2, dtype: int8, max_length: 256, device: cpu}

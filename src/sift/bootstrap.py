@@ -14,6 +14,7 @@ from sift.serving.backends import CrossEncoderBackend, ScoringBackend, YesNoLlmB
 
 if TYPE_CHECKING:
     from pathlib import Path
+from typing import Any
 
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
 
@@ -97,9 +98,35 @@ def serving_backend(
     if kind == "cross-encoder":
         net = AutoModelForSequenceClassification.from_pretrained(model, dtype=torch_dtype)
         return CrossEncoderBackend(net, tok, device=dev, max_length=max_length, name=model)
+    if kind == "onnx-cross-encoder":
+        return _onnx_backend(model, tok, dtype=dtype, max_length=max_length)
     if kind == "yes-no-llm":
         tok.padding_side = "left"
         net = AutoModelForCausalLM.from_pretrained(model, dtype=torch_dtype)
         return YesNoLlmBackend(net, tok, device=dev, max_doc_tokens=max_length, name=model)
     msg = f"unknown backend kind {kind!r}"
     raise ValueError(msg)
+
+
+def _onnx_backend(model: str, tok: Any, *, dtype: str, max_length: int) -> ScoringBackend:  # noqa: ANN401
+    """Export (once) and load an ONNX Runtime cross-encoder; ``int8`` adds dynamic quantisation."""
+    from transformers import AutoModelForSequenceClassification  # noqa: PLC0415
+
+    from sift.config import Settings  # noqa: PLC0415
+    from sift.serving.onnx_backend import (  # noqa: PLC0415
+        OnnxCrossEncoderBackend,
+        export,
+        quantize_int8,
+    )
+
+    cache = Settings().artifacts_dir / "onnx"
+    cache.mkdir(parents=True, exist_ok=True)
+    fp32 = cache / (model.replace("/", "--") + ".onnx")
+    if not fp32.is_file():
+        export(AutoModelForSequenceClassification.from_pretrained(model), tok, fp32)
+    path = fp32
+    if dtype == "int8":
+        path = fp32.with_suffix(".int8.onnx")
+        if not path.is_file():
+            quantize_int8(fp32, path)
+    return OnnxCrossEncoderBackend(path, tok, max_length=max_length, name=f"{model}-onnx-{dtype}")
