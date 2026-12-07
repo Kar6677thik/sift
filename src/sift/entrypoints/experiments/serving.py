@@ -75,16 +75,9 @@ def _texts(
     tag = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
     known = _read_index(index)
     if tag in known:
-        try:
-            store.verify("summaries", known[tag])
-        except ArtifactError:
-            log.warning("summaries.cache_invalid", digest=known[tag])
-        else:
-            art_dir = store.path("summaries", known[tag])
-            df = pd.read_parquet(art_dir / "summaries.parquet")
-            seconds = json.loads((art_dir / "cost.json").read_text(encoding="utf-8"))["seconds"]
-            log.info("summaries.cached", digest=known[tag])
-            return dict(zip(df["item_id"], df["summary"], strict=True)), float(seconds)
+        cached = _load_summaries(store, known[tag])
+        if cached is not None:
+            return cached
     # the one-off cost includes loading the model and publishing the artifact
     t0 = time.perf_counter()
     summaries = bootstrap.summariser(exp.summariser).summarise([fields[i].document() for i in ids])
@@ -100,6 +93,21 @@ def _texts(
     return dict(zip(ids, summaries, strict=True)), seconds
 
 
+def _load_summaries(store: FileArtifactStore, digest: str) -> tuple[dict[str, str], float] | None:
+    """A verified cache hit, or ``None`` when anything about the artifact is off (regenerate)."""
+    try:
+        store.verify("summaries", digest)
+        art_dir = store.path("summaries", digest)
+        df = pd.read_parquet(art_dir / "summaries.parquet")
+        seconds = float(json.loads((art_dir / "cost.json").read_text(encoding="utf-8"))["seconds"])
+        texts = dict(zip(df["item_id"], df["summary"], strict=True))
+    except (ArtifactError, OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning("summaries.cache_invalid", digest=digest, error=repr(exc))
+        return None
+    log.info("summaries.cached", digest=digest)
+    return texts, seconds
+
+
 def _read_index(path: Path) -> dict[str, str]:
     """Lookup table only (one writer per store): unreadable means regenerate, not fail."""
     if not path.is_file():
@@ -109,7 +117,9 @@ def _read_index(path: Path) -> dict[str, str]:
     except json.JSONDecodeError:
         log.warning("summaries.index_unreadable", path=str(path))
         return {}
-    return known if isinstance(known, dict) else {}
+    if not isinstance(known, dict):
+        return {}
+    return {k: v for k, v in known.items() if isinstance(k, str) and isinstance(v, str)}
 
 
 def _ndcg(scores: dict[int, list[float]], item_ids: list[list[str]], qs: QuerySet,

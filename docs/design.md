@@ -146,6 +146,8 @@ GET  /healthz  liveness      GET /readyz  index + models loaded      GET /metric
 | empty / oversized query | 400; queries truncated to the tokenizer max length |
 | artifact hash mismatch at load | refuse to start (`ArtifactError`) |
 | garbage scores (NaN) | treated as reranker failure for that request |
+| offline summary cache damaged or index unreadable | regenerate the summaries (the index is only a lookup table) |
+| two runs share one artifact root | both artifacts are valid; one index entry may be lost and regenerated later. The cache key holds the model name, not its revision, so a moved model reference reuses old summaries: run one writer per root and pin model revisions to compare |
 
 Every stage has a timeout from config; there are no network calls inside the online path except
 the HTTP request itself, so retries do not apply there.
