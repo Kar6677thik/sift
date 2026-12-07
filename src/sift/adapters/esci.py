@@ -102,6 +102,16 @@ class PreparedDataset:
         """All item fields (used by text compressors)."""
         return pd.read_parquet(self.dir / "items.parquet")
 
+    def fields(self, item_ids: set[str]) -> dict[str, ProductFields]:
+        """Cleaned fields of the given items (inputs to the text compressors)."""
+        df = self.items_frame()
+        df = df[df.item_id.isin(item_ids)]
+        cols = ["item_id", "title", "brand", "color", "bullets", "description"]
+        return {
+            str(r[0]): ProductFields(*(str(x) for x in r[1:]))
+            for r in df[cols].itertuples(index=False, name=None)
+        }
+
     def catalogue(self) -> Catalogue:
         """Items in id order; row position is the index id."""
         df = pd.read_parquet(self.dir / "items.parquet", columns=["item_id", "title", "text"])
