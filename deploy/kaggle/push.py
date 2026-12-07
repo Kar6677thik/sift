@@ -1,0 +1,135 @@
+"""Publish the committed tree to Kaggle and start the runner kernel on a T4.
+
+Usage::
+
+    uv run python deploy/kaggle/push.py --jobs "retrieval experiments/m1-baselines.yaml"
+
+1. ``git archive`` of HEAD (committed files only) becomes the private dataset
+   ``<user>/sift-src``, with a marker file ``commit-<sha>.txt``.
+2. Wait until Kaggle lists that version (a kernel pushed earlier can mount a stale version).
+3. ``deploy/kaggle/runner/run.py`` is rendered with the commit and job list and pushed as the
+   private script kernel ``<user>/sift-runner`` (GPU T4, internet on). The runner refuses to
+   start if the mounted marker names a different commit.
+
+Refuses to run with uncommitted changes, so every result traces to a commit (ADR-0002).
+"""
+
+import argparse
+import json
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+KAGGLE = ["kaggle"]
+MAX_RUNTIME_S = 11 * 3600  # Kaggle sessions stop at 12 h
+DATASET_READY_TIMEOUT_S = 20 * 60
+DATASET_POLL_S = 20
+NEXT_PAGE = "Next Page Token = "
+
+
+def git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def kaggle(*args: str) -> str:
+    done = subprocess.run([*KAGGLE, *args], check=False, capture_output=True, text=True)
+    if done.returncode != 0:
+        msg = f"kaggle {' '.join(args)} failed: {done.stdout}{done.stderr}"
+        raise SystemExit(msg)
+    return done.stdout
+
+
+def dataset_files(user: str) -> set[str]:
+    names: set[str] = set()
+    token = ""
+    while True:
+        page = ["--page-token", token] if token else []
+        out = kaggle("datasets", "files", f"{user}/sift-src", "--page-size", "200", *page)
+        token = ""
+        for line in out.splitlines():
+            if line.startswith(NEXT_PAGE):
+                token = line.removeprefix(NEXT_PAGE).strip()
+            elif line.strip() and not line.startswith(("name ", "---")):
+                names.add(line.split()[0])
+        if not token:
+            return names
+
+
+def publish_source(user: str, commit: str, work: Path) -> None:
+    data = work / "dataset"
+    data.mkdir()
+    subprocess.run(
+        ["git", "archive", "--format=tar.gz", "-o", str(data / "sift-src.tar.gz"), commit],
+        cwd=ROOT, check=True,
+    )  # fmt: skip
+    meta = {"title": "sift-src", "id": f"{user}/sift-src", "licenses": [{"name": "other"}]}
+    (data / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+    (data / f"commit-{commit}.txt").write_text(f"{commit}\n", encoding="utf-8")
+    exists = subprocess.run(
+        [*KAGGLE, "datasets", "status", f"{user}/sift-src"], check=False, capture_output=True
+    ).returncode == 0  # fmt: skip
+    if exists:
+        kaggle("datasets", "version", "-p", str(data), "-m", f"commit {commit}")
+    else:
+        kaggle("datasets", "create", "-p", str(data))  # private unless --public
+    marker = f"commit-{commit}.txt"
+    deadline = time.monotonic() + DATASET_READY_TIMEOUT_S
+    while time.monotonic() < deadline:
+        if marker in dataset_files(user):
+            print(f"dataset version for {commit[:7]} is ready")
+            return
+        time.sleep(DATASET_POLL_S)
+    msg = f"dataset version for {commit} not listed after {DATASET_READY_TIMEOUT_S}s"
+    raise SystemExit(msg)
+
+
+def push_runner(user: str, commit: str, jobs: list[str], work: Path, *, gpu: bool) -> None:
+    kernel = work / "kernel"
+    kernel.mkdir()
+    source = (ROOT / "deploy" / "kaggle" / "runner" / "run.py").read_text(encoding="utf-8")
+    source = source.replace("JOBS: list[str] = []", f"JOBS: list[str] = {jobs!r}")
+    source = source.replace('COMMIT = ""', f'COMMIT = "{commit}"')
+    (kernel / "run.py").write_text(source, encoding="utf-8")
+    meta = {
+        "id": f"{user}/sift-runner",
+        "title": "sift-runner",
+        "code_file": "run.py",
+        "language": "python",
+        "kernel_type": "script",
+        "is_private": True,
+        "enable_gpu": gpu,
+        "enable_internet": True,
+        "dataset_sources": [f"{user}/sift-src"],
+        "competition_sources": [],
+        "kernel_sources": [],
+    }
+    (kernel / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    accel = ["--accelerator", "NvidiaTeslaT4"] if gpu else []
+    print(kaggle("kernels", "push", "-p", str(kernel), *accel, "-t", str(MAX_RUNTIME_S)))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--user", default="karthiksurkanti")
+    parser.add_argument("--jobs", nargs="+", required=True, help="sift CLI invocations")
+    parser.add_argument("--cpu", action="store_true", help="CPU-only session")
+    args = parser.parse_args()
+    if git("status", "--porcelain").strip():
+        msg = "commit your changes first: results must trace to a commit"
+        raise SystemExit(msg)
+    commit = git("rev-parse", "HEAD").strip()
+    work = Path(tempfile.mkdtemp(prefix="sift-kaggle-"))
+    try:
+        publish_source(args.user, commit, work)
+        push_runner(args.user, commit, args.jobs, work, gpu=not args.cpu)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
