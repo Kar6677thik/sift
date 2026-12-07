@@ -44,10 +44,13 @@ class SentenceTransformerEncoder:
         query_prefix: str = "",
         batch_size: int = 128,
         max_seq_length: int = DEFAULT_MAX_SEQ,
+        fp16: bool = False,
     ) -> SentenceTransformerEncoder:
-        """Load a model from the Hub or a local directory."""
+        """Load a model from the Hub or a local directory (optionally cast to FP16)."""
         model = SentenceTransformer(name_or_path, device=device)
         model.max_seq_length = max_seq_length
+        if fp16:
+            model.half()
         return cls(model, query_prefix=query_prefix, batch_size=batch_size)
 
     @property
