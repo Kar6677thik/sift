@@ -65,10 +65,16 @@ class FileArtifactStore:
         return p
 
     def manifest(self, kind: str, digest: str) -> dict[str, Any]:
-        """The manifest of an existing artifact."""
-        data: dict[str, Any] = json.loads(
-            (self.path(kind, digest) / MANIFEST).read_text(encoding="utf-8")
-        )
+        """The manifest of an artifact; ``ArtifactError`` if it is unreadable or malformed."""
+        path = self.path(kind, digest) / MANIFEST
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            msg = f"artifact {kind}/{digest} has an unreadable manifest"
+            raise ArtifactError(msg) from exc
+        if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+            msg = f"artifact {kind}/{digest} has a malformed manifest"
+            raise ArtifactError(msg)
         return data
 
     def verify(self, kind: str, digest: str) -> None:
@@ -81,7 +87,7 @@ class FileArtifactStore:
     def _intact(self, kind: str, digest: str) -> bool:
         try:
             self.verify(kind, digest)
-        except (ArtifactError, OSError, ValueError, KeyError):
+        except (ArtifactError, OSError):  # manifest problems arrive as ArtifactError
             return False
         return True
 
