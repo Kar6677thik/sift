@@ -24,12 +24,12 @@ configs:
   - {name: +length-buckets, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true}}
   - {name: +gc-freeze, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true, gc_freeze: true}}
   - {name: +prefix-kv, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true, gc_freeze: true, prefix_kv: true}}
-  # isolated rows: batched single-forward scoring plus exactly one other optimisation
-  # (compared with +single-forward; the generate path is too slow to repeat for each)
-  - {name: only-micro-batch, options: {forward_batch: 32, single_forward: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5}}
-  - {name: only-length-buckets, options: {forward_batch: 32, single_forward: true, length_buckets: true}}
-  - {name: only-gc-freeze, options: {forward_batch: 32, single_forward: true, gc_freeze: true}}
-  - {name: only-prefix-kv, options: {forward_batch: 32, single_forward: true, prefix_kv: true}}
+  # isolated rows: the +single-forward row (fb32, batch tokenisation, single forward) plus
+  # exactly one other optimisation; the generate path is too slow to repeat for each
+  - {name: only-micro-batch, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5}}
+  - {name: only-length-buckets, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, length_buckets: true}}
+  - {name: only-gc-freeze, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, gc_freeze: true}}
+  - {name: only-prefix-kv, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, prefix_kv: true}}
   # prefix-kv needs single-forward, so removing single-forward removes both
   - {name: full-minus-single-forward-and-prefix-kv, options: {forward_batch: 32, batch_tokenize: true, micro_batch: true, max_batch_pairs: 128, max_wait_ms: 5, length_buckets: true, gc_freeze: true}}
   - {name: full-minus-micro-batch, options: {forward_batch: 32, batch_tokenize: true, single_forward: true, length_buckets: true, gc_freeze: true, prefix_kv: true}}

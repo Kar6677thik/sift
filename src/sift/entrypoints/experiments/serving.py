@@ -83,8 +83,8 @@ async def _throughput(
     rows = []
     scores: dict[int, list[float]] = {}
     engine = RerankEngine(engine_backend, opts)
-    await engine.start(warmup=groups[: exp.warmup_requests])
-    try:
+    try:  # start() inside: a cancelled warm-up still stops the worker and joins the executor
+        await engine.start(warmup=groups[: exp.warmup_requests])
         for rep in range(exp.repetitions):
             with GcMonitor() as gcm:
                 res = await closed_loop(engine, groups, exp.concurrency)
@@ -108,8 +108,8 @@ async def _latency(backend: ScoringBackend, opts: EngineOptions, groups: list[Gr
                    exp: ServingExperiment, rps: float) -> list[dict[str, Any]]:  # fmt: skip
     rows = []
     engine = RerankEngine(backend, opts)
-    await engine.start(warmup=groups[: exp.warmup_requests])
-    try:
+    try:  # start() inside: a cancelled warm-up still stops the worker and joins the executor
+        await engine.start(warmup=groups[: exp.warmup_requests])
         for rep in range(exp.repetitions):
             with GcMonitor() as gcm:
                 res = await open_loop(engine, groups, rps=rps, duration_s=exp.latency_duration_s,
