@@ -172,3 +172,28 @@ def test_options_reject_values_that_change_behaviour() -> None:
                 {"prefix_kv": True}):  # fmt: skip
         with pytest.raises(ValueError):  # noqa: PT011
             EngineOptions(**bad)
+
+
+class ShortBackend(LenBackend):
+    def score_groups(self, groups: Sequence[Group], opts: EngineOptions) -> list[list[float]]:
+        return super().score_groups(groups, opts)[:-1]  # one result short
+
+
+async def test_misaligned_backend_results_fail_the_batch_not_the_batcher() -> None:
+    engine = RerankEngine(ShortBackend(), MICRO)
+    await engine.start()
+    got = await asyncio.gather(engine.score("q", ["a"]), engine.score("q", ["b"]),
+                               return_exceptions=True)  # fmt: skip
+    assert all(isinstance(g, DependencyUnavailableError) for g in got)
+    with pytest.raises(DependencyUnavailableError):  # the batcher is still alive and answering
+        await asyncio.wait_for(engine.score("q", ["c"]), 2)
+    await engine.stop()
+
+
+def test_options_reject_non_integer_counts_and_non_finite_waits() -> None:
+    with pytest.raises(TypeError):
+        EngineOptions(forward_batch=1.5)  # type: ignore[arg-type]
+    for wait in (float("nan"), float("inf")):
+        with pytest.raises(ValueError):  # noqa: PT011
+            EngineOptions(max_wait_ms=wait)
+    EngineOptions(max_wait_ms=0)

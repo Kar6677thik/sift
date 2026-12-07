@@ -132,7 +132,13 @@ class RerankEngine:
         n = sum(len(d) for _, d in groups)
         self.stats.pairs += n
         self.stats.batch_sizes.append(n)
-        return self.backend.score_groups(groups, self.options)
+        results = self.backend.score_groups(groups, self.options)
+        if len(results) != len(groups) or any(
+            len(r) != len(docs) for (_, docs), r in zip(groups, results, strict=False)
+        ):  # raised in the worker, so every caller of this batch gets the error
+            msg = "backend returned scores that do not align with the requests"
+            raise DependencyUnavailableError(msg)
+        return results
 
     async def _batch_loop(self) -> None:
         assert self._queue is not None  # noqa: S101 - set in start()

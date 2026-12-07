@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -31,11 +32,15 @@ class EngineOptions:
 
     def __post_init__(self) -> None:
         """Reject values that would silently change behaviour (a YAML typo reaches here)."""
+        counts = (self.forward_batch, self.max_batch_pairs, self.queue_size)
+        if any(isinstance(c, bool) or not isinstance(c, int) for c in counts):
+            msg = "forward_batch, max_batch_pairs and queue_size must be integers"
+            raise TypeError(msg)
         if self.forward_batch < 1 or self.max_batch_pairs < 1 or self.queue_size < 1:
             msg = "forward_batch, max_batch_pairs and queue_size must be >= 1"
             raise ValueError(msg)  # queue_size 0 would make asyncio.Queue unbounded
-        if self.max_wait_ms < 0:
-            msg = "max_wait_ms must be >= 0"
+        if not math.isfinite(self.max_wait_ms) or self.max_wait_ms < 0:
+            msg = "max_wait_ms must be finite and >= 0"
             raise ValueError(msg)
         if self.prefix_kv and not self.single_forward:
             # the prefix path always reads logits from one forward pass, so this row would be
