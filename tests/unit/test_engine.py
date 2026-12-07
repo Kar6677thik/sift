@@ -229,3 +229,12 @@ async def test_stop_during_warmup_is_terminal() -> None:
     assert engine._task is None  # noqa: SLF001 - no batcher was started after stop()
     with pytest.raises(DependencyUnavailableError):
         await engine.start()
+
+
+async def test_second_start_is_rejected() -> None:
+    engine = RerankEngine(LenBackend(), MICRO)
+    await engine.start()
+    with pytest.raises(InvalidInputError):
+        await engine.start()
+    assert await engine.score("q", ["a"]) == [1.0]  # the first batcher still serves
+    await engine.stop()

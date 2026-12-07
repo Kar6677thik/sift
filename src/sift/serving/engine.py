@@ -59,6 +59,7 @@ class RerankEngine:
         self._carry: _Pending | None = None  # taken from the queue but over the pair limit
         self._stopped = False
         self._froze = False
+        self._started = False
 
     def _now(self) -> float:
         return self._clock() if self._clock else asyncio.get_running_loop().time()
@@ -72,6 +73,10 @@ class RerankEngine:
         """
         loop = asyncio.get_running_loop()
         self._check_not_stopped()
+        if self._started:  # a second start would orphan the first queue and batcher
+            msg = "engine already started"
+            raise InvalidInputError(msg)
+        self._started = True
         if warmup:
             await loop.run_in_executor(
                 self._executor, self.backend.score_groups, list(warmup), self.options
