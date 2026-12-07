@@ -1,0 +1,174 @@
+[project]
+name = "sift"
+version = "0.0.0"
+description = "Two-stage neural product search with a fast reranker serving engine."
+readme = "README.md"
+requires-python = "==3.12.*"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "bm25s==0.3.17",
+    "faiss-cpu==1.16.1",
+    "fastapi==0.165.2",
+    "httpx==0.29.0",
+    "numpy==2.5.5",
+    "onnx==1.23.2",
+    "onnxruntime==1.32.0",
+    "opentelemetry-api==1.46.1",
+    "opentelemetry-sdk==1.46.1",
+    "pandas==3.1.2",
+    "prometheus-client==0.26.0",
+    "pyarrow==26.0.1",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "pyyaml==6.0.4",
+    "scipy==1.18.1",
+    "sentence-transformers==6.3.0",
+    "structlog==26.1.0",
+    "torch==2.15.0",
+    "transformers==5.26.0",
+    "typer==0.29.3",
+    "uvicorn[standard]==0.55.0",
+    "datasets==5.2.0",
+    "accelerate==1.16.0",
+]
+
+[project.scripts]
+sift = "sift.entrypoints.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = "==0.13.7"
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[dependency-groups]
+analysis = ["matplotlib==3.11.2"]
+dev = [
+    "hypothesis==6.170.32",
+    "mypy==2.4.1",
+    "pip-audit==2.10.1",
+    "pre-commit==4.7.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
+    "types-pyyaml==6.0.12.20261206",
+    "pandas-stubs==3.1.2.261202",
+]
+
+# --------------------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests", "."]
+extend-exclude = ["data", "artifacts", "tmp"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D100",   # module docstrings: the package layout documents intent
+    "D104",   # package docstrings
+    "D107",   # __init__ docstrings: document the class instead
+    "D203",   # conflicts with D211
+    "D213",   # conflicts with D212
+    "COM812", # conflicts with the formatter
+    "ISC001", # conflicts with the formatter
+    "TD002",  # TODO author: single-owner repo
+    "TD003",  # TODO issue link: tracked in docs/roadmap.md
+    "CPY001", # no per-file copyright headers; licensing is repo-level
+    "D401",   # imperative mood reads badly for properties and protocol members
+    "D105",   # magic methods are self-describing
+    "RUF001", # typographic characters (×, –) are intended in prose
+    "RUF002",
+    "RUF003",
+    "N803",   # ML convention: X, K for matrices and sizes
+    "N806",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/sift/entrypoints/cli.py" = ["PLR0913", "PLR0917", "FBT001", "FBT002", "B008"]  # CLI options
+"analysis/**" = ["INP001", "T201"]  # standalone scripts
+"deploy/**" = ["INP001"]
+"deploy/kaggle/**" = [  # notebook scripts run once on a throwaway VM
+    "INP001", "T201", "S603", "S607", "S310", "S108", "D103", "D400", "ANN201", "PLR0915",
+    "PLR2004", "E501", "FBT001", "FBT002", "SIM115", "PTH123", "C901",
+]
+"tests/**" = [
+    "INP001",  # tests are imported via pytest's importlib mode, not as packages
+    "S101",    # assert is the point of a test
+    "D",       # test names are the documentation
+    "PLR2004", # literal expected values are clearer in tests
+    "S311",    # seeded PRNGs are how tests stay deterministic
+    "PLR0913",
+    "PLR0917",
+    "FBT001",
+    "FBT002",
+    "ARG001",  # fixtures and protocol-shaped fakes take unused args
+    "ARG002",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sift", "tests", "analysis"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# --------------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+plugins = ["pydantic.mypy"]
+files = ["src", "tests", "analysis"]
+mypy_path = ["src"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+# third-party ML libraries without (complete) type information
+module = ["faiss.*", "bm25s.*", "sentence_transformers.*", "transformers.*", "onnxruntime.*",
+          "datasets.*", "scipy.*", "matplotlib.*", "onnx.*", "accelerate.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# --------------------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error"]
+markers = [
+    "integration: needs downloaded models or datasets; excluded from `make test`",
+]
+
+# --------------------------------------------------------------------------- coverage
+[tool.coverage.run]
+branch = true
+source = ["sift.domain", "sift.application"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    '^\s*\.\.\.$',
+    "raise NotImplementedError",
+]
