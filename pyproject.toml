@@ -107,7 +107,7 @@ ignore = [
 "deploy/**" = ["INP001"]
 "deploy/kaggle/**" = [  # notebook scripts run once on a throwaway VM
     "INP001", "T201", "S603", "S607", "S310", "S108", "D103", "D400", "ANN201", "PLR0915",
-    "PLR2004", "E501", "FBT001", "FBT002", "SIM115", "PTH123", "C901",
+    "PLR2004", "E501", "FBT001", "FBT002", "SIM115", "PTH123", "C901", "PLR0913",
 ]
 "tests/**" = [
     "D102",    # fakes implement documented ports
@@ -157,7 +157,7 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # transformers ships partial annotations (nn.Module.eval, tokenizer constructors are untyped)
-module = ["sift.serving.backends", "sift.bootstrap", "tests.tiny_models"]
+module = ["sift.serving.backends", "sift.serving.onnx_backend", "sift.bootstrap", "tests.tiny_models"]
 disallow_untyped_calls = false
 warn_return_any = false
 

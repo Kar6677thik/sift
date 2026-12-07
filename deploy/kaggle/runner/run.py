@@ -11,6 +11,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import time
 from pathlib import Path
@@ -39,16 +40,23 @@ ESCI = {
 def log(message: str) -> None:
     line = f"{time.strftime('%H:%M:%S')} {message}"
     print(line, flush=True)
-    with LOG.open("a") as fh:
-        fh.write(line + "\n")
+    append_log(line + "\n")
+
+
+def append_log(text: str) -> None:
+    """Best effort: a full output disk must not abort the remaining jobs."""
+    try:
+        with LOG.open("a") as fh:
+            fh.write(text)
+    except OSError as exc:
+        print(f"log write failed: {exc!r}", file=sys.stderr, flush=True)
 
 
 def sh(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
        check: bool = True) -> subprocess.CompletedProcess[str]:  # fmt: skip
     log("$ " + " ".join(cmd))
     done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, check=False)
-    with LOG.open("a") as fh:
-        fh.write(done.stdout[-20000:] + done.stderr[-20000:] + "\n")
+    append_log(done.stdout[-20000:] + done.stderr[-20000:] + "\n")
     if check and done.returncode != 0:
         log(f"FAILED ({done.returncode}): {done.stderr[-3000:]}")
         raise SystemExit(done.returncode)
@@ -167,8 +175,52 @@ def fetch_esci(raw: Path) -> None:
     log("ESCI files verified")
 
 
+def record_job(job: str, returncode: int) -> None:
+    """Per-job status beside the results: a result dir counts only if its job exited 0.
+
+    Snapshots are taken after failed jobs too, so a manifest without data can appear.
+    """
+    try:
+        with (OUT / "jobs.tsv").open("a") as fh:
+            fh.write(f"{returncode}\t{job}\n")
+    except OSError as exc:
+        log(f"recording job status failed: {exc!r}")
+
+
+def save_results() -> bool:
+    """Copy WORK/results into OUT via a staging dir; a failed copy leaves the last good one.
+
+    Never raises: a broken output disk must not stop the remaining jobs.
+    """
+    staging, final, old = OUT / "results.staging", OUT / "results", OUT / "results.old"
+    try:
+        restore_results(final, old)  # an earlier swap may have stopped half-way
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.copytree(WORK / "results", staging)
+        if final.exists():  # only then is ``old`` redundant
+            shutil.rmtree(old, ignore_errors=True)
+            final.rename(old)
+        staging.rename(final)
+    except OSError as exc:
+        log(f"copying results failed, keeping the previous copy: {exc!r}")
+        try:
+            restore_results(final, old)
+        except OSError as again:
+            log(f"restoring the previous results failed, it stays in {old}: {again!r}")
+        return False
+    shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
+def restore_results(final: Path, old: Path) -> None:
+    """Put the last good copy back when a swap left only ``results.old``."""
+    if not final.exists() and old.exists():
+        old.rename(final)
+
+
 def main() -> None:
     LOG.write_text("")
+    (OUT / "jobs.tsv").write_text("")
     unpack_source(check_source())
     verify_source()
     py = install()
@@ -197,8 +249,9 @@ def main() -> None:
         r = sh(cmd, cwd=WORK, env=env, check=False)
         failures += r.returncode != 0
         log(f"job {job!r} exit {r.returncode} in {time.time() - t0:.0f}s")
-    if (WORK / "results").is_dir():
-        shutil.copytree(WORK / "results", OUT / "results", dirs_exist_ok=True)
+        record_job(job, r.returncode)
+        if (WORK / "results").is_dir():  # after every job: a later timeout keeps earlier results
+            failures += not save_results()
     log(f"done, {failures} failed job(s)")
     if failures:
         raise SystemExit(1)  # results are already copied; the kernel status must still show it
