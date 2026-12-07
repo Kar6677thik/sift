@@ -7,6 +7,7 @@ Writes ``tables.md`` (and ``pareto.png``) next to the raw data.
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -16,6 +17,14 @@ from analysis._common import fmt_spread, load_json, md_table
 SECONDS_PER_HOUR = 3600
 PAIRS_PER_COST_UNIT = 1_000_000
 LAT_COLS = ("lat_p50_ms", "lat_p95_ms", "lat_p99_ms")
+
+
+SIG_FIGS = 3
+
+
+def _digits(value: float) -> int:
+    """Decimals for three significant figures, so slow CPU rows (< 1 pair/s) do not print 0."""
+    return max(0, SIG_FIGS - 1 - math.floor(math.log10(value))) if value > 0 else 0
 
 
 def _cost_per_m(items_per_s: float, hourly_usd: float) -> float:
@@ -35,7 +44,7 @@ def throughput_table(thr: pd.DataFrame, quality: pd.DataFrame, hourly_usd: float
         lat = " / ".join(f"{float(g[c].median()):.1f}" for c in LAT_COLS)
         text = str(g["text"].iloc[0]) if "text" in g else "full"
         rows.append([
-            str(name), text, fmt_spread(g.items_per_s, 0), f"{med / base:.2f}×",
+            str(name), text, fmt_spread(g.items_per_s, _digits(med)), f"{med / base:.2f}×",
             f"{_cost_per_m(med, hourly_usd):.3f}" if hourly_usd else "—", lat,
             f"{g.gc_max_ms.median():.1f}", f"{float(qr['ndcg@10']):.4f}", delta,
         ])  # fmt: skip
