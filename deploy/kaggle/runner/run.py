@@ -175,6 +175,18 @@ def fetch_esci(raw: Path) -> None:
     log("ESCI files verified")
 
 
+def record_job(job: str, returncode: int) -> None:
+    """Per-job status beside the results: a result dir counts only if its job exited 0.
+
+    Snapshots are taken after failed jobs too, so a manifest without data can appear.
+    """
+    try:
+        with (OUT / "jobs.tsv").open("a") as fh:
+            fh.write(f"{returncode}\t{job}\n")
+    except OSError as exc:
+        log(f"recording job status failed: {exc!r}")
+
+
 def save_results() -> bool:
     """Copy WORK/results into OUT via a staging dir; a failed copy leaves the last good one.
 
@@ -208,6 +220,7 @@ def restore_results(final: Path, old: Path) -> None:
 
 def main() -> None:
     LOG.write_text("")
+    (OUT / "jobs.tsv").write_text("")
     unpack_source(check_source())
     verify_source()
     py = install()
@@ -236,6 +249,7 @@ def main() -> None:
         r = sh(cmd, cwd=WORK, env=env, check=False)
         failures += r.returncode != 0
         log(f"job {job!r} exit {r.returncode} in {time.time() - t0:.0f}s")
+        record_job(job, r.returncode)
         if (WORK / "results").is_dir():  # after every job: a later timeout keeps earlier results
             failures += not save_results()
     log(f"done, {failures} failed job(s)")

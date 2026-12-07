@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 from typing import TYPE_CHECKING
 
 from sift.adapters.artifact_store import FileArtifactStore
@@ -132,5 +134,14 @@ def _onnx_backend(model: str, tok: Any, *, dtype: str, max_length: int) -> Scori
     if dtype == "int8":  # keyed by the fp32 bytes, so a re-export never pairs with a stale int8
         path = cache / f"{fp32.stem}.{file_sha256(fp32)[:16]}.int8.onnx"
         if not path.is_file():
-            publish_atomically(path, lambda tmp: quantize_int8(fp32, tmp))
+            # Quantise a private snapshot and name the result by the snapshot's own digest, so a
+            # concurrent fp32 re-publish cannot pair one graph's int8 with another's digest.
+            snap = cache / f".{fp32.stem}.{os.getpid()}.snapshot.onnx"
+            shutil.copyfile(fp32, snap)
+            try:
+                path = cache / f"{fp32.stem}.{file_sha256(snap)[:16]}.int8.onnx"
+                if not path.is_file():
+                    publish_atomically(path, lambda tmp: quantize_int8(snap, tmp))
+            finally:
+                snap.unlink(missing_ok=True)
     return OnnxCrossEncoderBackend(path, tok, max_length=max_length, name=f"{model}-onnx-{dtype}")
