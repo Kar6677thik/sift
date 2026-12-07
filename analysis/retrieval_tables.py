@@ -1,6 +1,6 @@
 """Markdown tables for a retrieval result directory (summary + significance).
 
-Usage: ``uv run python analysis/retrieval_tables.py results/<exp>/<ts> [--split test]``.
+Usage: ``uv run python -m analysis.retrieval_tables results/<exp>/<ts> [--split test]``.
 Writes ``tables.md`` next to the raw data and prints it.
 """
 

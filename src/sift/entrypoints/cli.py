@@ -135,6 +135,59 @@ def serving(
     typer.echo(str(out))
 
 
+@app.command()
+def index(
+    dataset: str = typer.Option(..., help="Dataset artifact digest"),
+    model: str = typer.Option("BAAI/bge-small-en-v1.5", help="Encoder (Hub id or local path)"),
+    query_prefix: str = typer.Option("bge"),
+    kind: str = typer.Option("hnsw", help="flat | hnsw | ivfpq"),
+) -> None:
+    """Offline item tower: embed the catalogue and store the ANN index (nightly rebuild)."""
+    from sift import bootstrap  # noqa: PLC0415
+    from sift.adapters.faiss_index import IndexSpec  # noqa: PLC0415
+
+    store = bootstrap.artifact_store(Settings().artifacts_dir)
+    digest, report = bootstrap.index_artifact(
+        store, dataset, model=model, query_prefix=query_prefix, spec=IndexSpec(kind)
+    )
+    log.info("index.ready", digest=digest, items=report.items, embed_s=round(report.embed_s, 1),
+             index_s=round(report.index_s, 1))  # fmt: skip
+    typer.echo(digest)
+
+
+@app.command()
+def e2e(
+    config: Path = typer.Argument(..., exists=True, help="experiments/<name>.yaml"),
+    dataset: str = typer.Option(..., help="Dataset artifact digest"),
+    results: Path = typer.Option(Path("results")),
+) -> None:
+    """End-to-end /search load test against a real server process."""
+    from sift.entrypoints.experiments.config import E2eExperiment, load_yaml  # noqa: PLC0415
+    from sift.entrypoints.experiments.e2e import run_e2e  # noqa: PLC0415
+
+    raw = load_yaml(config)
+    out = run_e2e(
+        E2eExperiment.model_validate(raw),
+        dataset_digest=dataset,
+        store_root=Settings().artifacts_dir,
+        results_root=results,
+        raw_config=raw,
+    )
+    typer.echo(str(out))
+
+
+@app.command()
+def serve() -> None:
+    """Run the search API (configuration from SIFT_* environment variables)."""
+    import uvicorn  # noqa: PLC0415
+
+    from sift import bootstrap  # noqa: PLC0415
+
+    settings = Settings()
+    uvicorn.run(bootstrap.search_app(settings), host=settings.host, port=settings.port,
+                log_config=None, access_log=False)  # fmt: skip
+
+
 def main() -> None:
     """Console-script entry point."""
     app()

@@ -238,3 +238,21 @@ async def test_second_start_is_rejected() -> None:
         await engine.start()
     assert await engine.score("q", ["a"]) == [1.0]  # the first batcher still serves
     await engine.stop()
+
+
+async def test_requests_cancelled_while_queued_are_not_scored() -> None:
+    gate = threading.Event()
+    be = LenBackend(gate)
+    engine = RerankEngine(be, EngineOptions(micro_batch=True, max_wait_ms=1, max_batch_pairs=1))
+    await engine.start()
+    busy = asyncio.ensure_future(engine.score("busy", ["a"]))  # holds the worker at the gate
+    await asyncio.sleep(0.05)
+    abandoned = asyncio.ensure_future(engine.score("gone", ["bb"]))
+    kept = asyncio.ensure_future(engine.score("kept", ["ccc"]))
+    await asyncio.sleep(0.05)
+    abandoned.cancel()
+    gate.set()
+    assert await busy == [1.0]
+    assert await kept == [3.0]
+    await engine.stop()
+    assert [q for call in be.calls for q, _ in call] == ["busy", "kept"]

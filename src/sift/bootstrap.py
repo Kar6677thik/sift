@@ -6,20 +6,41 @@ import os
 import shutil
 from typing import TYPE_CHECKING, Any
 
+import structlog
+
 from sift.adapters.artifact_store import FileArtifactStore
 from sift.adapters.bm25 import Bm25Retriever
 from sift.adapters.cross_encoder import CrossEncoderScorer
 from sift.adapters.esci import PreparedDataset
 from sift.adapters.faiss_index import FaissIndex, IndexSpec
 from sift.adapters.st_encoder import BGE_QUERY_PREFIX, SentenceTransformerEncoder
+from sift.application.dataset import Catalogue
+from sift.domain.errors import ArtifactError
 from sift.serving.backends import CrossEncoderBackend, ScoringBackend, YesNoLlmBackend
+from sift.serving.options import EngineOptions
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
-    from sift.adapters.llm_summariser import LlmSummariser
+    from fastapi import FastAPI
 
+    from sift.adapters.llm_summariser import LlmSummariser
+    from sift.config import Settings
+
+log = structlog.get_logger()
 QUERY_PREFIXES = {"bge": BGE_QUERY_PREFIX, "": ""}
+# The full M3 cross-encoder stack (every applicable optimisation on); one place to change it.
+# It is the configuration under test in M6, not a claim that it measured best.
+SERVING_OPTIONS = EngineOptions(
+    forward_batch=64,
+    batch_tokenize=True,
+    micro_batch=True,
+    max_batch_pairs=256,
+    max_wait_ms=5,
+    length_buckets=True,
+    gc_freeze=True,
+)
 
 
 def _device() -> str:
@@ -161,3 +182,175 @@ def summariser_settings(model: str) -> dict[str, Any]:
     from sift.adapters.llm_summariser import generation_settings  # noqa: PLC0415
 
     return generation_settings(model, fp16=_device() == "cuda")
+
+
+# --------------------------------------------------------------------------- serving
+
+
+def index_artifact(store: FileArtifactStore, dataset_digest: str, *, model: str,
+                   query_prefix: str, spec: IndexSpec) -> tuple[str, Any]:  # fmt: skip
+    """Run the offline item tower and store the index; returns (digest, build report)."""
+    import json  # noqa: PLC0415
+
+    from sift.application.build_index import build_index  # noqa: PLC0415
+
+    cat = dataset(store, dataset_digest).catalogue()
+    enc = encoder(model, query_prefix=query_prefix, batch_size=256, fp16=True)
+    index = vector_index(spec, enc.dim)
+    report = build_index(cat.texts, enc, index)
+    meta = {"dataset": dataset_digest, "model": model, "query_prefix": query_prefix,
+            "spec": _spec_dict(spec)}  # fmt: skip
+    with store.create("index", meta | {"report": report.__dict__}) as art:
+        index.save(art.dir / "index.faiss")
+        (art.dir / "meta.json").write_text(json.dumps(meta, sort_keys=True), encoding="utf-8")
+    return art.digest, report
+
+
+def _spec_dict(spec: IndexSpec) -> dict[str, Any]:
+    import dataclasses  # noqa: PLC0415
+
+    return dataclasses.asdict(spec)
+
+
+def _demo_catalogue(path: Path) -> Catalogue:
+    import csv  # noqa: PLC0415
+
+    with path.open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    return Catalogue(
+        ids=[r["item_id"] for r in rows],
+        titles=[r["title"] for r in rows],
+        texts=[f"{r['title']} | {r['brand']} | {r['color']}" for r in rows],
+    )
+
+
+def search_app(settings: Settings) -> FastAPI:
+    """Build every adapter from settings and return the ASGI app (the service's root)."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+    from contextlib import asynccontextmanager  # noqa: PLC0415
+
+    from sift.application.search import (  # noqa: PLC0415
+        SearchBudgets,
+        SearchService,
+        pool_offload,
+    )
+    from sift.entrypoints.api import create_app  # noqa: PLC0415
+    from sift.serving.engine import RerankEngine  # noqa: PLC0415
+
+    store = artifact_store(settings.artifacts_dir)
+    engine: RerankEngine | None = None
+    cat, enc, idx = _first_stage(settings, store)
+    if settings.reranker_model and not settings.demo:
+        engine = _reranker_engine(settings, RerankEngine)
+    lexical = bm25(list(cat.texts)) if settings.bm25 else None
+    dense_pool = ThreadPoolExecutor(settings.offload_threads, thread_name_prefix="dense")
+    lexical_pool = ThreadPoolExecutor(settings.offload_threads, thread_name_prefix="bm25")
+    service = SearchService(
+        catalogue=cat, encoder=enc, index=idx, lexical=lexical,
+        reranker=engine if engine is not None else _missing_reranker(settings),
+        # separate pools: dense work that outlives its deadline cannot starve the BM25 fallback
+        offload=pool_offload(dense_pool), lexical_offload=pool_offload(lexical_pool),
+        budgets=SearchBudgets(
+            candidates=settings.candidates, rerank_depth=settings.rerank_depth,
+            rerank_timeout_s=settings.rerank_timeout_ms / 1e3,
+            encode_timeout_s=settings.encode_timeout_ms / 1e3,
+            ann_timeout_s=settings.ann_timeout_ms / 1e3,
+            bm25_timeout_s=settings.bm25_timeout_ms / 1e3,
+        ),
+    )  # fmt: skip
+    provider = tracer_provider(settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if engine is not None:
+            warm = [("warm up query", list(cat.texts[: settings.rerank_depth]))]
+            try:
+                await engine.start(warmup=warm)
+            except Exception:
+                log.exception("reranker.warmup_failed")
+                await engine.stop()  # terminal: later scores raise and degrade to "rerank"
+        try:
+            yield
+        finally:
+            if engine is not None:
+                await engine.stop()
+            dense_pool.shutdown(wait=False, cancel_futures=True)
+            lexical_pool.shutdown(wait=False, cancel_futures=True)
+            provider.shutdown()
+
+    return create_app(service, engine, lifespan=lifespan, tracer=provider.get_tracer("sift"),
+                      instance_id=settings.instance_id)  # fmt: skip
+
+
+def _first_stage(settings: Settings, store: FileArtifactStore) -> tuple[Catalogue, Any, Any]:
+    """Catalogue, query encoder and ANN index (both ``None`` for a BM25-only service)."""
+    import json  # noqa: PLC0415
+
+    from sift.adapters.hashing_encoder import HashingEncoder  # noqa: PLC0415
+
+    enc: Any = None
+    idx: Any = None
+    if settings.demo:
+        cat = _demo_catalogue(settings.demo_catalogue)
+        enc = HashingEncoder()
+        idx = vector_index(IndexSpec("flat"), enc.dim)
+        idx.add(enc.encode_items(cat.texts))
+    else:
+        if settings.dataset is None:
+            msg = "set SIFT_DATASET (or SIFT_DEMO=true)"
+            raise ArtifactError(msg)
+        if settings.index is None and not settings.bm25:
+            msg = "no first-stage retriever: set SIFT_INDEX or SIFT_BM25=true"
+            raise ArtifactError(msg)
+        cat = dataset(store, settings.dataset).catalogue()
+        if settings.index is None:  # BM25-only service (design.md §5: ANN index not loaded)
+            log.warning("search.no_index", detail="serving BM25 only")
+        else:
+            store.verify("index", settings.index)  # a hash mismatch still refuses to start
+            meta = json.loads(
+                (store.path("index", settings.index) / "meta.json").read_text("utf-8")
+            )
+            if meta.get("dataset") != settings.dataset:  # ANN rows index this catalogue
+                msg = (f"index {settings.index} was built for dataset {meta.get('dataset')}, "
+                       f"not {settings.dataset}")  # fmt: skip
+                raise ArtifactError(msg)
+            spec = IndexSpec(**meta["spec"])
+            idx = FaissIndex.load(store.path("index", settings.index) / "index.faiss", spec)
+            idx.set_search_param(settings.index_search_param)
+            enc = encoder(meta["model"], query_prefix=meta["query_prefix"], batch_size=32,
+                          fp16=True)  # fmt: skip
+    return cat, enc, idx
+
+
+def _reranker_engine(settings: Settings, engine_cls: Any) -> Any:  # noqa: ANN401
+    """The rerank engine, or ``None`` when its model cannot load (the service degrades)."""
+    assert settings.reranker_model is not None  # noqa: S101 - checked by the caller
+    try:
+        backend = serving_backend(settings.reranker_kind, settings.reranker_model,
+                                  dtype=settings.reranker_dtype)  # fmt: skip
+    except Exception:
+        log.exception("reranker.load_failed", model=settings.reranker_model)
+        return None
+    return engine_cls(backend, SERVING_OPTIONS)
+
+
+def _missing_reranker(settings: Settings) -> Any:  # noqa: ANN401
+    """A configured reranker that failed to load reports ``rerank`` as degraded on every call."""
+    from sift.application.search import UnavailableReranker  # noqa: PLC0415
+
+    return UnavailableReranker() if settings.reranker_model and not settings.demo else None
+
+
+def tracer_provider(settings: Settings) -> Any:  # noqa: ANN401
+    """An SDK tracer provider for the API (not installed globally; shut down with the app)."""
+    from opentelemetry.sdk.resources import Resource  # noqa: PLC0415
+    from opentelemetry.sdk.trace import TracerProvider  # noqa: PLC0415
+    from opentelemetry.sdk.trace.export import (  # noqa: PLC0415
+        BatchSpanProcessor,
+        ConsoleSpanExporter,
+    )
+
+    provider = TracerProvider(resource=Resource.create({"service.name": "sift"}))
+    if settings.trace_console:
+        provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
+    return provider

@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sift
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+# Labels go on objects and pod templates but not into selectors: with includeSelectors every
+# NetworkPolicy podSelector would also require them, and client pods do not carry them.
+labels:
+  - pairs: {app.kubernetes.io/name: sift, app.kubernetes.io/part-of: sift}
+    includeSelectors: false
+    includeTemplates: true

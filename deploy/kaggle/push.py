@@ -12,7 +12,8 @@ Usage::
    start if the mounted marker names a different commit or the unpacked tree's digest differs
    from the one computed here from the archive.
 
-Refuses to run with uncommitted changes, so every result traces to a commit (ADR-0002).
+Refuses to run with uncommitted changes, so every result traces to a commit (ADR-0002), and
+tags that commit as ``run/<sha7>`` on the remote so it outlives its feature branch.
 """
 
 import argparse
@@ -32,12 +33,48 @@ MAX_RUNTIME_S = 11 * 3600  # Kaggle sessions stop at 12 h
 DATASET_READY_TIMEOUT_S = 20 * 60
 DATASET_POLL_S = 20
 NEXT_PAGE = "Next Page Token = "
+GIT_NET_S = 60  # every git call that talks to origin
 
 
-def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout
+def pin_commit(commit: str) -> None:
+    """Tag and push ``run/<sha7>`` so the exact source stays reachable after squash-merges.
+
+    Result manifests record this commit; a feature branch's commits disappear once it is
+    squash-merged and deleted, the tag does not. An existing tag (local or on origin) is reused
+    only when it resolves to this exact commit; a tag that names another commit (a stale tag or
+    a 7-character prefix collision) stops the run and is left for its owner to resolve.
+    """
+    tag = f"run/{commit[:7]}"
+    listed = git("ls-remote", "--tags", "origin", f"refs/tags/{tag}*", timeout=GIT_NET_S)
+    refs = dict(reversed(line.split("	")) for line in listed.splitlines() if line.strip())
+    # an annotated tag lists its object and the peeled commit (``^{}``); a lightweight one only
+    remote_target = refs.get(f"refs/tags/{tag}^{{}}", refs.get(f"refs/tags/{tag}"))
+    ref = f"refs/tags/{tag}"  # fully qualified, so a same-named branch never matches
+    local = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).strip()
+    if local and local != commit:
+        msg = f"local tag {tag} points to {local}, not {commit}"
+        raise SystemExit(msg)
+    if remote_target is not None:
+        if remote_target != commit:
+            msg = f"tag {tag} on origin points to {remote_target}, not {commit}"
+            raise SystemExit(msg)
+        if not local:  # a local tag for the same commit may be another tag object: keep it
+            git("fetch", "origin", f"{ref}:{ref}", "--no-tags", timeout=GIT_NET_S)
+        return  # origin already pins the commit
+    if not local:
+        git("tag", "-a", tag, commit, "-m", f"Source of a Kaggle run at {commit[:7]}")
+    git("push", "origin", ref, timeout=GIT_NET_S)  # the local tag stays for a later retry
+
+
+def git(*args: str, timeout: float | None = None, check: bool = True) -> str:
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=ROOT, check=check, capture_output=True, text=True,
+            timeout=timeout,
+        ).stdout  # fmt: skip
+    except subprocess.TimeoutExpired as exc:
+        msg = f"git {' '.join(args)} timed out after {timeout:.0f} s"
+        raise SystemExit(msg) from exc
 
 
 def kaggle(*args: str) -> str:
@@ -164,6 +201,7 @@ def main() -> None:
         msg = "commit your changes first: results must trace to a commit"
         raise SystemExit(msg)
     commit = git("rev-parse", "HEAD").strip()
+    pin_commit(commit)
     work = Path(tempfile.mkdtemp(prefix="sift-kaggle-"))
     try:
         digest = publish_source(args.user, commit, work)

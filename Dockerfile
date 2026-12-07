@@ -26,12 +26,15 @@ RUN uv sync --locked --no-dev --no-editable
 FROM ${PYTHON_IMAGE} AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin sift
 COPY --from=builder /app/.venv /app/.venv
+COPY deploy/demo /app/deploy/demo
+WORKDIR /app
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HF_HOME=/tmp/hf \
     SIFT_LOG_JSON=true \
-    SIFT_HOST=0.0.0.0
+    SIFT_HOST=0.0.0.0     SIFT_PORT=8000
 USER 10001
+EXPOSE 8000
 ENTRYPOINT ["sift"]
-CMD ["version"]
+CMD ["serve"]
