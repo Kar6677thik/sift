@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -96,15 +97,33 @@ def _alive(proc: subprocess.Popen[bytes]) -> None:
         raise RuntimeError(msg)
 
 
-def _wait_ready(base: str, proc: subprocess.Popen[bytes], timeout: float) -> None:
+def _ours(base: str, instance: str) -> bool:
+    """True when the server on the port is the one this run started (per-run identity)."""
+    try:
+        body = httpx.get(f"{base}/healthz", timeout=POLL_S).json()
+    except (httpx.HTTPError, ValueError):
+        return False
+    return isinstance(body, dict) and body.get("instance") == instance
+
+
+def _check_ours(base: str, proc: subprocess.Popen[bytes], instance: str) -> None:
+    _alive(proc)
+    if not _ours(base, instance):
+        msg = "another server answers on the benchmark port; results would not describe ours"
+        raise RuntimeError(msg)
+
+
+def _wait_ready(base: str, proc: subprocess.Popen[bytes], timeout: float, instance: str) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         _alive(proc)
         try:
-            if httpx.get(f"{base}/readyz", timeout=POLL_S).status_code == 200:  # noqa: PLR2004
-                return
+            ready = httpx.get(f"{base}/readyz", timeout=POLL_S).status_code == 200  # noqa: PLR2004
         except httpx.HTTPError:
-            pass
+            ready = False
+        if ready:
+            _check_ours(base, proc, instance)
+            return
         time.sleep(POLL_S)
     msg = "server not ready in time"
     raise TimeoutError(msg)
@@ -123,9 +142,10 @@ def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, result
     offline = {"index_digest": index_digest, "items": report.items, "embed_s": report.embed_s,
                "index_s": report.index_s, "total_s": time.perf_counter() - t0}  # fmt: skip
     queries = list(bootstrap.dataset(store, dataset_digest).queries(exp.split, exp.queries).texts)
+    instance = uuid.uuid4().hex
     # pinned explicitly: an inherited SIFT_DEMO or reranker setting would change what is measured
     env = os.environ | {
-        "SIFT_DEMO": "false", "SIFT_RERANKER_KIND": "cross-encoder",
+        "SIFT_DEMO": "false", "SIFT_RERANKER_KIND": "cross-encoder", "SIFT_INSTANCE_ID": instance,
         "SIFT_DATASET": dataset_digest, "SIFT_INDEX": index_digest,
         "SIFT_INDEX_SEARCH_PARAM": str(exp.index_search_param),
         "SIFT_RERANKER_MODEL": exp.reranker_model, "SIFT_RERANKER_DTYPE": exp.reranker_dtype,
@@ -143,13 +163,13 @@ def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, result
     )
     rows: list[dict[str, Any]] = []
     try:
-        _wait_ready(base, proc, exp.ready_timeout_s)
+        _wait_ready(base, proc, exp.ready_timeout_s, instance)
         asyncio.run(_load(base, queries[:200], exp, rps=min(exp.rps), seed=0))  # warm-up
         for rps in exp.rps:
             for rep in range(exp.repetitions):
                 log.info("e2e.load", rps=rps, rep=rep)
                 got = asyncio.run(_load(base, queries, exp, rps, seed=exp.seed + rep))
-                _alive(proc)
+                _check_ours(base, proc, instance)  # before and after: the same server served it
                 rows.extend({"rps": rps, "rep": rep, **r} for r in got)
     finally:
         proc.terminate()

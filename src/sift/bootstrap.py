@@ -278,7 +278,8 @@ def search_app(settings: Settings) -> FastAPI:
             lexical_pool.shutdown(wait=False, cancel_futures=True)
             provider.shutdown()
 
-    return create_app(service, engine, lifespan=lifespan, tracer=provider.get_tracer("sift"))
+    return create_app(service, engine, lifespan=lifespan, tracer=provider.get_tracer("sift"),
+                      instance_id=settings.instance_id)  # fmt: skip
 
 
 def _first_stage(settings: Settings, store: FileArtifactStore) -> tuple[Catalogue, Any, Any]:

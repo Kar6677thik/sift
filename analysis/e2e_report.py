@@ -35,7 +35,8 @@ def main() -> None:
         rows.append([
             str(rps), str(int(g.sent.sum())), str(int(g.errors.sum())),
             str(int(g.degraded.sum())), *(_ms(g, f"latency_ms_p{p}") for p in (50, 95, 99)),
-            fmt_spread(g.latency_ms_p99) if g.latency_ms_p99.notna().any() else "—",
+            fmt_spread(g.latency_ms_p99)
+            if "latency_ms_p99" in g and g.latency_ms_p99.notna().any() else "—",
         ])  # fmt: skip
     client = md_table(["offered req/s", "sent", "errors", "degraded", "p50 ms", "p95 ms",
                        "p99 ms", "p99 [min–max]"], rows)  # fmt: skip

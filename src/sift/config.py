@@ -38,4 +38,5 @@ class Settings(BaseSettings):
     bm25_timeout_ms: int = 500
     offload_threads: int = Field(default=4, ge=1)  # per pool: dense (encode + ANN) and BM25
     candidates: int = 200
+    instance_id: str | None = None  # echoed by /healthz, so a load test can tell servers apart
     trace_console: bool = False  # print finished spans as JSON (no collector in this repo)

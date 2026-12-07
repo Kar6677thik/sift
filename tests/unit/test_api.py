@@ -90,3 +90,9 @@ async def test_oversized_rerank_input_is_rejected() -> None:
         assert (await c.post("/rerank", json=long_doc)).status_code == 400
         big = await c.post("/rerank", content=b"{}", headers={"content-length": str(3 << 20)})
         assert big.status_code == 413
+
+
+async def test_healthz_echoes_the_instance_id() -> None:
+    app = create_app(service(), None, instance_id="run-1")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/healthz")).json() == {"status": "ok", "instance": "run-1"}

@@ -102,12 +102,13 @@ def _route(request: Request) -> str:
 
 
 def create_app(
-    service: SearchService, reranker: AsyncReranker | None, metrics: Metrics | None = None,
+    service: SearchService, reranker: AsyncReranker | None, *,
     lifespan: Lifespan | None = None, tracer: Tracer | None = None,
+    instance_id: str | None = None,
 ) -> FastAPI:  # fmt: skip
     """The ASGI app around an already-built service (see ``bootstrap``)."""
     app = FastAPI(title="Sift", version="1", lifespan=lifespan)
-    m = metrics or Metrics()
+    m = Metrics()  # per app: tests and replicas never share a registry
     spans = tracer or trace.get_tracer("sift")  # the no-op API tracer unless one is injected
 
     @app.exception_handler(RequestValidationError)
@@ -142,7 +143,7 @@ def create_app(
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok"} | ({"instance": instance_id} if instance_id else {})
 
     @app.get("/readyz")
     async def readyz() -> dict[str, str]:
