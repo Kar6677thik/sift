@@ -50,8 +50,12 @@ class Bm25Retriever:
         tokens = bm25s.tokenize(
             list(queries), stopwords=STOPWORDS, stemmer=self._stemmer, show_progress=False
         )
-        docs, scores = self._index.retrieve(tokens, k=k, show_progress=False, n_threads=0)
-        ids = np.asarray(docs, dtype=np.int64)
-        sc = np.asarray(scores, dtype=np.float32)
+        n_docs = int(self._index.scores["num_docs"])
+        top = min(k, n_docs)
+        docs, scores = self._index.retrieve(tokens, k=top, show_progress=False, n_threads=0)
+        ids = np.full((len(queries), k), -1, dtype=np.int64)
+        sc = np.zeros((len(queries), k), dtype=np.float32)
+        ids[:, :top] = np.asarray(docs, dtype=np.int64)
+        sc[:, :top] = np.asarray(scores, dtype=np.float32)
         ids[sc <= 0] = -1  # bm25s fills short result lists with zero-score rows
         return sc, ids
