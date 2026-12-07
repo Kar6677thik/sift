@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from sentence_transformers import CrossEncoder
 
+from sift.domain.errors import ArtifactError
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -35,4 +37,9 @@ class CrossEncoderScorer:
         out = self._model.predict(
             list(pairs), batch_size=self._batch, show_progress_bar=False, convert_to_numpy=True
         )
-        return np.asarray(out, dtype=np.float64).reshape(-1).tolist()
+        scores = np.asarray(out, dtype=np.float64)
+        if scores.ndim > 1 and scores.shape[1] != 1:
+            # a multi-label head would interleave labels into one flat list of wrong length
+            msg = f"cross-encoder returned {scores.shape[1]} labels per pair; expected one score"
+            raise ArtifactError(msg)
+        return scores.reshape(-1).tolist()

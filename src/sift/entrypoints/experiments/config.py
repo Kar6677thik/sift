@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Strict(BaseModel):
@@ -56,6 +56,16 @@ class RetrievalExperiment(_Strict):
     metrics: list[str] = Field(default_factory=lambda: ["ndcg@10", "recall@100", "recall@500"])
     resamples: int = 10_000
     encode_batch: int = 256
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> RetrievalExperiment:
+        """Runs are keyed by retriever name, so a duplicate would silently overwrite one."""
+        names = [r.name for r in self.retrievers]
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            msg = f"duplicate retriever names: {dupes}"
+            raise ValueError(msg)
+        return self
 
 
 def load_yaml(path: Path) -> dict[str, object]:

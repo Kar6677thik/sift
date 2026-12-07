@@ -140,6 +140,8 @@ def main() -> None:
     if (WORK / "results").is_dir():
         shutil.copytree(WORK / "results", OUT / "results", dirs_exist_ok=True)
     log(f"done, {failures} failed job(s)")
+    if failures:
+        raise SystemExit(1)  # results are already copied; the kernel status must still show it
 
 
 if __name__ == "__main__":
