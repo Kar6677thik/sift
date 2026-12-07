@@ -97,3 +97,34 @@ async def test_validation() -> None:
         await svc.search(" ", 2)
     with pytest.raises(InvalidInputError):
         await svc.search("mug", 0)
+
+
+async def test_slow_encoder_hits_its_deadline_and_falls_back_to_bm25() -> None:
+    async def offload(fn: object, *args: object) -> object:
+        if getattr(fn, "__name__", "") == "encode_queries":
+            await asyncio.sleep(1)
+        return await to_thread(fn, *args)  # type: ignore[arg-type]
+
+    budgets = SearchBudgets(candidates=5, rerank_depth=3, rerank_timeout_s=0.1,
+                            encode_timeout_s=0.05)  # fmt: skip
+    res = await service(offload=offload, budgets=budgets).search("running shoe", 2, rerank=False)
+    assert res.degraded == ["dense"]
+    assert res.hits[0].item_id == "red-shoe"
+    assert res.timings_ms["encode"] < 500  # the deadline cut the wait, not the 1 s sleep
+
+
+class BrokenLexical:
+    def search(self, queries: Sequence[str], k: int) -> object:
+        msg = "bm25 internals"
+        raise ValueError(msg)
+
+
+async def test_any_bm25_error_keeps_the_dense_hits() -> None:
+    res = await service(lexical=BrokenLexical()).search("red mug", 2, rerank=False, hybrid=True)
+    assert res.degraded == ["bm25"]
+    assert res.hits[0].item_id == "red-mug"
+
+
+async def test_both_first_stages_failing_is_unavailable() -> None:
+    with pytest.raises(DependencyUnavailableError):
+        await service(encoder=None, lexical=BrokenLexical()).search("red mug", 2)

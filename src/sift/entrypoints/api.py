@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import structlog
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from opentelemetry import trace
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -24,18 +26,22 @@ from pydantic import BaseModel, Field
 from sift.domain.errors import DependencyUnavailableError, InvalidInputError, OverloadedError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
     from contextlib import AbstractAsyncContextManager
 
     Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
+    from opentelemetry.trace import Tracer
+
     from sift.application.search import AsyncReranker, SearchService
 
 log = structlog.get_logger()
-tracer = trace.get_tracer("sift")
 LATENCY_BUCKETS = (0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0)
 MAX_RERANK_DOCS = 256
+MAX_DOC_CHARS = 4096
+MAX_BODY_BYTES = 2 * 1024 * 1024  # 256 documents of 4,096 characters, with JSON overhead
 RETRY_AFTER_S = "1"
+UNMATCHED = "unmatched"  # one label for every path no route serves (bounded label set)
 
 
 class Metrics:
@@ -77,7 +83,9 @@ class RerankIn(BaseModel):
     """``POST /rerank`` body."""
 
     query: str = Field(min_length=1, max_length=512)
-    documents: list[str] = Field(max_length=MAX_RERANK_DOCS)
+    documents: list[Annotated[str, Field(max_length=MAX_DOC_CHARS)]] = Field(
+        max_length=MAX_RERANK_DOCS
+    )
 
 
 class RerankOut(BaseModel):
@@ -86,26 +94,47 @@ class RerankOut(BaseModel):
     scores: list[float]
 
 
+def _route(request: Request) -> str:
+    """The matched route template, never the raw path (callers choose paths)."""
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    return path if isinstance(path, str) else UNMATCHED
+
+
 def create_app(
     service: SearchService, reranker: AsyncReranker | None, metrics: Metrics | None = None,
-    lifespan: Lifespan | None = None,
+    lifespan: Lifespan | None = None, tracer: Tracer | None = None,
 ) -> FastAPI:  # fmt: skip
     """The ASGI app around an already-built service (see ``bootstrap``)."""
     app = FastAPI(title="Sift", version="1", lifespan=lifespan)
     m = metrics or Metrics()
+    spans = tracer or trace.get_tracer("sift")  # the no-op API tracer unless one is injected
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # design.md §4: malformed input is a 400 everywhere, not FastAPI's default 422
+        return JSONResponse({"detail": jsonable(exc.errors())}, status_code=400)
 
     @app.middleware("http")
     async def observe(request: Request,
                       call_next: Callable[[Request], Awaitable[Response]]) -> Response:  # fmt: skip
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex
-        structlog.contextvars.bind_contextvars(request_id=rid)
         t0 = time.perf_counter()
-        endpoint = request.url.path
-        try:
-            with tracer.start_as_current_span(f"{request.method} {endpoint}"):
-                response = await call_next(request)
-        finally:
-            structlog.contextvars.unbind_contextvars("request_id")
+        with spans.start_as_current_span(f"HTTP {request.method}") as span:
+            ctx = span.get_span_context()
+            structlog.contextvars.bind_contextvars(
+                request_id=rid, trace_id=f"{ctx.trace_id:032x}" if ctx.is_valid else None
+            )
+            try:
+                response = await _bounded(request, call_next)
+            except Exception:  # last resort: still counted, logged and tagged with the ID
+                log.exception("request.failed", path=request.url.path)
+                response = JSONResponse({"detail": "internal error"}, status_code=500)
+            finally:
+                structlog.contextvars.unbind_contextvars("request_id", "trace_id")
+            endpoint = _route(request)
+            span.update_name(f"{request.method} {endpoint}")
+            span.set_attribute("http.status_code", response.status_code)
         m.latency.labels(endpoint).observe(time.perf_counter() - t0)
         m.requests.labels(endpoint, str(response.status_code)).inc()
         response.headers["x-request-id"] = rid
@@ -157,8 +186,24 @@ def create_app(
             scores = await reranker.score(body.query, body.documents)
         except InvalidInputError as exc:
             raise HTTPException(400, str(exc)) from exc
-        except OverloadedError as exc:
+        except (OverloadedError, DependencyUnavailableError) as exc:
             raise HTTPException(503, str(exc), headers={"Retry-After": RETRY_AFTER_S}) from exc
         return RerankOut(scores=scores)
 
     return app
+
+
+async def _bounded(request: Request,
+                   call_next: Callable[[Request], Awaitable[Response]]) -> Response:  # fmt: skip
+    """Reject oversized bodies by Content-Length before anything parses them."""
+    length = request.headers.get("content-length")
+    if length is not None and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
+        return JSONResponse({"detail": "request body too large"}, status_code=413)
+    if length is None and request.method in {"POST", "PUT", "PATCH"}:
+        return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+    return await call_next(request)
+
+
+def jsonable(errors: Sequence[Any]) -> list[Any]:
+    """Validation errors without the raw input objects (they may not be JSON-serialisable)."""
+    return [{k: v for k, v in dict(e).items() if k in {"loc", "msg", "type"}} for e in errors]

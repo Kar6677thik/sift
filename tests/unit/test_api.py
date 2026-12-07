@@ -39,7 +39,7 @@ async def test_errors_map_to_status_codes() -> None:
         r = await c.get("/search", params={"q": "mug"})
         assert r.status_code == 503
         assert r.headers["retry-after"] == "1"
-        assert (await c.get("/search", params={"q": "mug", "k": 0})).status_code == 422
+        assert (await c.get("/search", params={"q": "mug", "k": 0})).status_code == 400
         assert (await c.post("/rerank", json={"query": "q", "documents": ["a"]})).status_code == 503
 
 
@@ -55,5 +55,38 @@ async def test_rerank_endpoint() -> None:
 @pytest.mark.parametrize("q", ["", "x" * 600])
 async def test_query_validation(q: str) -> None:
     async with client(service()) as c:
-        assert (await c.get("/search", params={"q": q})).status_code == 422
+        assert (await c.get("/search", params={"q": q})).status_code == 400
     assert CAT.ids
+
+
+class Broken:
+    async def score(self, query: str, docs: object) -> list[float]:
+        msg = "kaboom"
+        raise RuntimeError(msg)
+
+
+async def test_unknown_paths_share_one_metric_label() -> None:
+    async with client(service()) as c:
+        for i in range(3):
+            assert (await c.get(f"/missing/{i}")).status_code == 404
+        text = (await c.get("/metrics")).text
+    assert 'sift_requests_total{endpoint="unmatched",status="404"} 3.0' in text
+    assert "/missing/" not in text
+
+
+async def test_unexpected_errors_are_counted_and_tagged() -> None:
+    async with client(service(), Broken()) as c:
+        r = await c.post("/rerank", json={"query": "q", "documents": ["a"]},
+                         headers={"x-request-id": "rid"})  # fmt: skip
+        assert r.status_code == 500
+        assert r.headers["x-request-id"] == "rid"
+        text = (await c.get("/metrics")).text
+    assert 'sift_requests_total{endpoint="/rerank",status="500"} 1.0' in text
+
+
+async def test_oversized_rerank_input_is_rejected() -> None:
+    async with client(service(), Reranker()) as c:
+        long_doc = {"query": "q", "documents": ["x" * 5000]}
+        assert (await c.post("/rerank", json=long_doc)).status_code == 400
+        big = await c.post("/rerank", content=b"{}", headers={"content-length": str(3 << 20)})
+        assert big.status_code == 413

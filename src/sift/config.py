@@ -33,4 +33,8 @@ class Settings(BaseSettings):
     reranker_dtype: str = "fp16"
     rerank_depth: int = 50
     rerank_timeout_ms: int = 500
+    encode_timeout_ms: int = 500
+    ann_timeout_ms: int = 500
+    bm25_timeout_ms: int = 500
     candidates: int = 200
+    trace_console: bool = False  # print finished spans as JSON (no collector in this repo)

@@ -1,9 +1,11 @@
 """Search use case: query tower → ANN → optional BM25 + RRF → optional rerank, with timings.
 
 Every stage after the first is optional at request time and degrades instead of failing: a
-slow or failing reranker returns the first-stage order, a failing dense stage falls back to BM25
-(design.md §5). Blocking work (encoding, ANN, BM25) runs through an injected ``offload`` so
-the event loop never blocks.
+slow or failing reranker returns the first-stage order, a slow or failing dense stage falls back
+to BM25 (design.md §5). Blocking work (encoding, ANN, BM25) runs through an injected ``offload``
+so the event loop never blocks. Each stage has a deadline; a timed-out offloaded call ends the
+caller's wait, but the worker thread finishes its call (Python threads cannot be cancelled), so
+the offload pool's size is what bounds that leftover work.
 """
 
 from __future__ import annotations
@@ -36,6 +38,15 @@ class AsyncReranker(Protocol):
         ...
 
 
+class UnavailableReranker:
+    """Stands in for a configured reranker that could not load: every call degrades."""
+
+    async def score(self, query: str, docs: Sequence[str]) -> list[float]:  # noqa: ARG002
+        """Always unavailable (the arguments match the reranker protocol)."""
+        msg = "reranker not loaded"
+        raise DependencyUnavailableError(msg)
+
+
 @dataclass(frozen=True)
 class SearchBudgets:
     """Per-stage limits; set from measured baselines (design.md §1)."""
@@ -43,6 +54,9 @@ class SearchBudgets:
     candidates: int = 200
     rerank_depth: int = 50
     rerank_timeout_s: float = 0.5
+    encode_timeout_s: float = 0.5
+    ann_timeout_s: float = 0.5
+    bm25_timeout_s: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -92,11 +106,15 @@ class SearchService:
         """At least one first-stage retriever is available."""
         return (self._encoder is not None and self._index is not None) or self._lexical is not None
 
-    async def _timed[T](self, name: str, timings: dict[str, float],
-                        coro: Awaitable[T]) -> T:  # fmt: skip
+    async def _timed[T](self, name: str, timings: dict[str, float], coro: Awaitable[T],
+                        timeout_s: float) -> T:  # fmt: skip
+        """Time a stage and enforce its deadline (a timeout surfaces as a stage failure)."""
         t0 = self._clock()
         try:
-            return await coro
+            return await asyncio.wait_for(coro, timeout_s)
+        except TimeoutError as exc:
+            msg = f"{name} exceeded {timeout_s * 1e3:.0f} ms"
+            raise DependencyUnavailableError(msg) from exc
         finally:
             timings[name] = (self._clock() - t0) * 1e3
 
@@ -106,8 +124,11 @@ class SearchService:
             raise DependencyUnavailableError(msg)
         enc = self._encoder
         idx = self._index
-        vec = await self._timed("encode", timings, self._offload(enc.encode_queries, [query]))
-        _, ids = await self._timed("ann", timings, self._offload(idx.search, vec, n))
+        b = self._budgets
+        vec = await self._timed("encode", timings, self._offload(enc.encode_queries, [query]),
+                                b.encode_timeout_s)  # fmt: skip
+        _, ids = await self._timed("ann", timings, self._offload(idx.search, vec, n),
+                                   b.ann_timeout_s)  # fmt: skip
         return [int(i) for i in ids[0] if i >= 0]
 
     async def _bm25(self, query: str, n: int, timings: dict[str, float]) -> list[int]:
@@ -115,7 +136,8 @@ class SearchService:
             msg = "BM25 not loaded"
             raise DependencyUnavailableError(msg)
         lex = self._lexical
-        _, ids = await self._timed("bm25", timings, self._offload(lex.search, [query], n))
+        _, ids = await self._timed("bm25", timings, self._offload(lex.search, [query], n),
+                                   self._budgets.bm25_timeout_s)  # fmt: skip
         return [int(i) for i in ids[0] if i >= 0]
 
     async def search(self, query: str, k: int, *, rerank: bool = True,
@@ -141,9 +163,10 @@ class SearchService:
         if hybrid or "dense" in degraded:
             try:
                 lexical = await self._bm25(query, n, timings)
-            except DependencyUnavailableError:
+            except Exception as exc:  # any lexical failure: keep the dense hits if there are any
                 if "dense" in degraded:
-                    raise
+                    msg = "no first-stage retriever available"
+                    raise DependencyUnavailableError(msg) from exc
                 lexical = []
                 degraded.append("bm25")
             t0 = self._clock()

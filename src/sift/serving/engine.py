@@ -158,31 +158,40 @@ class RerankEngine:
             raise DependencyUnavailableError(msg)
         return results
 
+    async def _collect(self, queue: asyncio.Queue[_Pending], batch: list[_Pending]) -> None:
+        """Fill ``batch`` for one window: up to ``max_batch_pairs`` or ``max_wait_ms``."""
+        limit = self.options.max_batch_pairs
+        first = self._carry or await queue.get()
+        self._carry = None
+        batch.append(first)
+        pairs = len(first.docs)  # a single request above the limit runs alone
+        deadline = self._now() + self.options.max_wait_ms / 1e3
+        while pairs < limit:
+            timeout = deadline - self._now()
+            if timeout <= 0:
+                return
+            try:
+                nxt = await asyncio.wait_for(queue.get(), timeout)
+            except TimeoutError:
+                return
+            if nxt.future.done():  # caller gave up while queued: no one needs it
+                continue
+            if pairs + len(nxt.docs) > limit:
+                self._carry = nxt  # first in the next batch, so order is kept
+                return
+            batch.append(nxt)
+            pairs += len(nxt.docs)
+
     async def _batch_loop(self) -> None:
         assert self._queue is not None  # noqa: S101 - set in start()
         loop = asyncio.get_running_loop()
-        limit = self.options.max_batch_pairs
         while True:
             batch: list[_Pending] = []
             try:
-                first = self._carry or await self._queue.get()
-                self._carry = None
-                batch.append(first)
-                pairs = len(first.docs)  # a single request above the limit runs alone
-                deadline = self._now() + self.options.max_wait_ms / 1e3
-                while pairs < limit:
-                    timeout = deadline - self._now()
-                    if timeout <= 0:
-                        break
-                    try:
-                        nxt = await asyncio.wait_for(self._queue.get(), timeout)
-                    except TimeoutError:
-                        break
-                    if pairs + len(nxt.docs) > limit:
-                        self._carry = nxt  # first in the next batch, so order is kept
-                        break
-                    batch.append(nxt)
-                    pairs += len(nxt.docs)
+                await self._collect(self._queue, batch)
+                batch[:] = [p for p in batch if not p.future.done()]
+                if not batch:
+                    continue
                 results = await loop.run_in_executor(
                     self._executor, self._run, [(p.query, list(p.docs)) for p in batch]
                 )

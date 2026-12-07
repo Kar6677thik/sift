@@ -129,11 +129,20 @@ GET /search?q=<text>&k=<1..100>&rerank=<bool, default true>&hybrid=<bool, defaul
 200 {"query": str, "results": [{"item_id": str, "title": str, "score": float}],
      "timings_ms": {"encode": f, "ann": f, "bm25": f, "fusion": f, "rerank": f, "total": f},
      "degraded": [str]}
-400 invalid q / k          503 not ready / overloaded (Retry-After)
+400 invalid q / k          503 no first-stage retriever / overloaded (Retry-After)
 
-POST /rerank   {"query": str, "documents": [str]}  ->  {"scores": [float]}
-GET  /healthz  liveness      GET /readyz  index + models loaded      GET /metrics  Prometheus
+POST /rerank   {"query": str (1..512 chars), "documents": [str (<= 4096 chars)] (<= 256)}
+               ->  {"scores": [float]}
+400 invalid body   411 no Content-Length   413 body > 2 MiB   503 reranker down / overloaded
+GET  /healthz  liveness      GET /readyz  a first-stage retriever is loaded      GET /metrics
+500 any unexpected error (counted in the RED metrics, carries x-request-id)
 ```
+
+`/readyz` means "can answer `/search`": the ANN path (encoder + index) or BM25 is loaded. A
+reranker that failed to load or warm up does not make the pod unready. The pod serves
+first-stage order with `"rerank"` in `degraded`, which the dashboard's degraded-rate panel shows.
+Taking a whole replica out of rotation because its reranker is down would remove the first-stage
+capacity as well.
 
 ## 5. Failure modes
 
@@ -141,16 +150,24 @@ GET  /healthz  liveness      GET /readyz  index + models loaded      GET /metric
 |---|---|
 | reranker slow (> budget) or raises | return ANN/fusion order, add `"rerank"` to `degraded` |
 | reranker queue full | do not enqueue; degrade as above (bounded queue = backpressure) |
-| ANN index not loaded | `/readyz` 503; `/search` falls back to BM25 if loaded, else 503 |
-| query tower raises | BM25 only, `degraded: ["dense"]` |
+| ANN index not configured (`SIFT_INDEX` unset) | start BM25-only: every response has `"dense"` in `degraded`; refuse to start if BM25 is off too |
+| ANN index built for another dataset | refuse to start (`ArtifactError`): ANN rows index the catalogue |
+| query tower or ANN raises or exceeds its deadline | BM25 only, `degraded: ["dense"]` |
+| BM25 raises or exceeds its deadline (hybrid) | dense only, `degraded: ["bm25"]`; 503 if dense failed too |
+| reranker fails to load or warm up | start without it; `"rerank"` in `degraded` on every request |
 | empty / oversized query | 400; queries truncated to the tokenizer max length |
 | artifact hash mismatch at load | refuse to start (`ArtifactError`) |
 | garbage scores (NaN) | treated as reranker failure for that request |
 | offline summary cache damaged or index unreadable | regenerate the summaries (the index is only a lookup table) |
 | two runs share one artifact root | both artifacts are valid; one index entry may be lost and regenerated later. The cache key holds the model name, not its revision, so a moved model reference reuses old summaries: run one writer per root and pin model revisions to compare |
 
-Every stage has a timeout from config; there are no network calls inside the online path except
-the HTTP request itself, so retries do not apply there.
+Every stage has a timeout from config (`SIFT_ENCODE_TIMEOUT_MS`, `SIFT_ANN_TIMEOUT_MS`,
+`SIFT_BM25_TIMEOUT_MS`, `SIFT_RERANK_TIMEOUT_MS`). A timeout ends the request's wait, but an
+encode, ANN or BM25 call already running in a worker thread finishes its work, because Python
+threads cannot be cancelled. The worker pool size bounds that leftover work. A rerank request
+whose caller gave up while it was still queued is dropped before it reaches the model. There
+are no network calls inside the online path except the HTTP request itself, so retries do not
+apply there.
 
 ## 6. Capacity estimates
 
