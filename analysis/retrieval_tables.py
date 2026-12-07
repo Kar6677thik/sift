@@ -39,6 +39,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("result", type=Path)
     args = parser.parse_args()
+    if not (args.result / "timings.json").is_file():  # written last: the completion record
+        parser.error(f"{args.result} is incomplete (no timings.json); not a result")
     summary = pd.read_csv(args.result / "summary.csv")
     pairs = pd.read_csv(args.result / "pairwise.csv")
     parts: list[str] = []

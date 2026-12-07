@@ -44,7 +44,11 @@ def _embeddings(
     cache = store_root / "embeddings-index.json"
     known: dict[str, str] = {}
     if cache.is_file():
-        known = json.loads(cache.read_text(encoding="utf-8"))
+        try:
+            known = json.loads(cache.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            # only a lookup table (one writer per store); the vectors are re-embedded
+            log.warning("embeddings.index_unreadable", path=str(cache))
     tag = f"{dataset_digest}:{len(cat)}:{cfg.model}"
     if tag in known:
         vecs = np.load(store.path("embeddings", known[tag]) / "items.npy")

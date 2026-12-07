@@ -25,5 +25,7 @@ def new_result_dir(root: Path, experiment: str, config: dict[str, Any]) -> Path:
 
 
 def write_json(path: Path, data: object) -> None:
-    """Pretty, stable JSON."""
-    path.write_text(json.dumps(data, indent=2, sort_keys=True, default=str) + "\n", "utf-8")
+    """Pretty, stable JSON, written atomically (temp file + rename) so readers never see half."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True, default=str) + "\n", "utf-8")
+    tmp.replace(path)

@@ -52,21 +52,24 @@ def sh(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = 
     return done
 
 
-def check_source() -> None:
-    markers = sorted(p.name for p in INPUT.rglob("commit-*.txt"))
-    if f"commit-{COMMIT}.txt" not in markers:
-        log(f"source dataset is {markers or 'unmarked'}, expected commit-{COMMIT}.txt")
+def check_source() -> Path:
+    """The directory holding the expected commit marker; the payload must come from it."""
+    found = sorted(INPUT.rglob(f"commit-{COMMIT}.txt"))
+    if len(found) != 1:
+        markers = sorted(p.name for p in INPUT.rglob("commit-*.txt"))
+        log(f"source dataset is {markers or 'unmarked'}, expected one commit-{COMMIT}.txt")
         raise SystemExit(1)
+    return found[0].parent
 
 
-def unpack_source() -> None:
-    tarballs = sorted(INPUT.rglob("sift-src.tar.gz"))
+def unpack_source(base: Path) -> None:
+    tarballs = sorted(base.rglob("sift-src.tar.gz"))
     if tarballs:
         with tarfile.open(tarballs[0]) as tar:
             tar.extractall(WORK, filter="data")
         return
     roots = sorted(
-        lock.parent for lock in INPUT.rglob("uv.lock") if (lock.parent / "src/sift").is_dir()
+        lock.parent for lock in base.rglob("uv.lock") if (lock.parent / "src/sift").is_dir()
     )
     if not roots:
         log(f"no Sift source under {INPUT}")
@@ -109,8 +112,7 @@ def fetch_esci(raw: Path) -> None:
 
 def main() -> None:
     LOG.write_text("")
-    check_source()
-    unpack_source()
+    unpack_source(check_source())
     py = install()
     env = os.environ | {
         "SIFT_COMMIT": COMMIT,
