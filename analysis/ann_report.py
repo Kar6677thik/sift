@@ -1,6 +1,6 @@
 """Recall/QPS table and plot for an ANN sweep result directory.
 
-Usage: ``uv run python -m analysis.ann_report results/<exp>/<ts>``.
+Usage: ``uv run --group analysis python -m analysis.ann_report results/<exp>/<ts>``.
 Writes ``tables.md`` and ``recall_qps.png`` next to the raw data.
 """
 

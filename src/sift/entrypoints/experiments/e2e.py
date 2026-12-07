@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -72,12 +73,26 @@ async def _load(base: str, queries: list[str], exp: E2eExperiment, rps: float,
     return rows
 
 
+def _port_free(port: int) -> None:
+    """Refuse to start when something already listens there: it would answer our probes."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError as exc:
+            msg = f"port {port} is in use; the benchmark must talk to the server it starts"
+            raise RuntimeError(msg) from exc
+
+
+def _alive(proc: subprocess.Popen[bytes]) -> None:
+    if proc.poll() is not None:
+        msg = f"server exited with {proc.returncode}; results would not describe it"
+        raise RuntimeError(msg)
+
+
 def _wait_ready(base: str, proc: subprocess.Popen[bytes], timeout: float) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            msg = f"server exited with {proc.returncode}"
-            raise RuntimeError(msg)
+        _alive(proc)
         try:
             if httpx.get(f"{base}/readyz", timeout=POLL_S).status_code == 200:  # noqa: PLR2004
                 return
@@ -101,7 +116,9 @@ def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, result
     offline = {"index_digest": index_digest, "items": report.items, "embed_s": report.embed_s,
                "index_s": report.index_s, "total_s": time.perf_counter() - t0}  # fmt: skip
     queries = list(bootstrap.dataset(store, dataset_digest).queries(exp.split, exp.queries).texts)
+    # pinned explicitly: an inherited SIFT_DEMO or reranker setting would change what is measured
     env = os.environ | {
+        "SIFT_DEMO": "false", "SIFT_RERANKER_KIND": "cross-encoder",
         "SIFT_DATASET": dataset_digest, "SIFT_INDEX": index_digest,
         "SIFT_INDEX_SEARCH_PARAM": str(exp.index_search_param),
         "SIFT_RERANKER_MODEL": exp.reranker_model, "SIFT_RERANKER_DTYPE": exp.reranker_dtype,
@@ -112,6 +129,7 @@ def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, result
         "SIFT_ARTIFACTS_DIR": str(store_root),
     }  # fmt: skip
     base = f"http://127.0.0.1:{exp.port}"
+    _port_free(exp.port)
     log_file = (out / "server.log").open("wb")
     proc = subprocess.Popen(
         [sys.executable, "-m", "sift", "serve"], env=env, stdout=log_file, stderr=log_file
@@ -124,6 +142,7 @@ def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, result
             for rep in range(exp.repetitions):
                 log.info("e2e.load", rps=rps, rep=rep)
                 got = asyncio.run(_load(base, queries, exp, rps, seed=exp.seed + rep))
+                _alive(proc)
                 rows.extend({"rps": rps, "rep": rep, **r} for r in got)
     finally:
         proc.terminate()
@@ -143,10 +162,10 @@ def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, result
                                "degraded": int((ok.get("degraded", pd.Series(dtype=str))
                                                 .fillna("") != "").sum())}  # fmt: skip
         for col in ["latency_ms", *[c for c in ok.columns if c.startswith("stage_")]]:
-            vals = ok[col].dropna()
-            if len(vals):
-                p = np.percentile(vals, [50, 95, 99])
-                row |= {f"{col}_p50": p[0], f"{col}_p95": p[1], f"{col}_p99": p[2]}
+            vals = ok[col].dropna() if col in ok else pd.Series(dtype=float)
+            # always emitted (NaN without successes) so every summary has the same columns
+            p = np.percentile(vals, [50, 95, 99]) if len(vals) else [np.nan] * 3
+            row |= {f"{col}_p50": p[0], f"{col}_p95": p[1], f"{col}_p99": p[2]}
         summary.append(row)
     pd.DataFrame(summary).to_csv(out / "summary.csv", index=False)
     write_json(out / "offline.json", offline)

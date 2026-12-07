@@ -16,6 +16,13 @@ from analysis._common import fmt_spread, load_json, md_table
 STAGES = ["encode", "ann", "bm25", "fusion", "rerank", "total"]
 
 
+def _ms(g: pd.DataFrame, col: str, digits: int = 1) -> str:
+    """Median over repetitions, or a dash when no request succeeded (or the stage never ran)."""
+    if col not in g or g[col].isna().all():
+        return "—"
+    return f"{g[col].median():.{digits}f}"
+
+
 def main() -> None:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -27,9 +34,8 @@ def main() -> None:
     for rps, g in s.groupby("rps"):
         rows.append([
             str(rps), str(int(g.sent.sum())), str(int(g.errors.sum())),
-            str(int(g.degraded.sum())), f"{g.latency_ms_p50.median():.1f}",
-            f"{g.latency_ms_p95.median():.1f}", f"{g.latency_ms_p99.median():.1f}",
-            fmt_spread(g.latency_ms_p99),
+            str(int(g.degraded.sum())), *(_ms(g, f"latency_ms_p{p}") for p in (50, 95, 99)),
+            fmt_spread(g.latency_ms_p99) if g.latency_ms_p99.notna().any() else "—",
         ])  # fmt: skip
     client = md_table(["offered req/s", "sent", "errors", "degraded", "p50 ms", "p95 ms",
                        "p99 ms", "p99 [min–max]"], rows)  # fmt: skip
@@ -38,8 +44,7 @@ def main() -> None:
         cells = [str(rps)]
         for st in STAGES:
             col = f"stage_{st}_ms_p50"
-            cells.append(f"{g[col].median():.2f} / {g[f'stage_{st}_ms_p99'].median():.2f}"
-                         if col in g else "—")  # fmt: skip
+            cells.append(f"{_ms(g, col, 2)} / {_ms(g, f'stage_{st}_ms_p99', 2)}")
         srows.append(cells)
     stages = md_table(["offered req/s", *[f"{st} p50/p99 ms" for st in STAGES]], srows)
     text = "\n".join([

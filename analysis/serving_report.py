@@ -1,6 +1,6 @@
 """Tables (and, with ``--pareto``, a quality/cost plot) for a serving result directory.
 
-Usage: ``uv run python -m analysis.serving_report results/<exp>/<ts> [--pareto]``.
+Usage: ``uv run --group analysis python -m analysis.serving_report results/<exp>/<ts> [--pareto]``.
 Writes ``tables.md`` (and ``pareto.png``) next to the raw data.
 """
 
@@ -34,13 +34,15 @@ def _cost_per_m(items_per_s: float, hourly_usd: float) -> float:
 def throughput_table(thr: pd.DataFrame, quality: pd.DataFrame, hourly_usd: float) -> str:
     """Closed-loop throughput, latency under that load, GC and quality per config."""
     q = {str(r["config"]): r for r in quality.to_dict("records")}
-    base = float(thr.groupby("config", sort=False).items_per_s.median().iloc[0])
+    medians = thr.groupby("config", sort=False).items_per_s.median()
+    base, base_name = float(medians.iloc[0]), str(medians.index[0])
     rows = []
     for name, g in thr.groupby("config", sort=False):
         med = float(g.items_per_s.median())
         qr = q[str(name)]
         diff, lo, hi = (float(qr[k]) for k in ("diff_vs_base", "ci_low", "ci_high"))
-        delta = "—" if diff == 0 else f"{diff:+.4f} [{lo:+.4f}, {hi:+.4f}]"
+        # the reference row by name: a zero mean difference can still have a nonzero CI
+        delta = "—" if str(name) == base_name else f"{diff:+.4f} [{lo:+.4f}, {hi:+.4f}]"
         lat = " / ".join(f"{float(g[c].median()):.1f}" for c in LAT_COLS)
         text = str(g["text"].iloc[0]) if "text" in g else "full"
         rows.append([
@@ -107,6 +109,8 @@ def main() -> None:
     quality = pd.read_csv(res / "quality.csv")
     work = load_json(res / "workload.json")
     hourly = float(work.get("hourly_cost_usd", 0.0))
+    if args.pareto and hourly <= 0:  # the plot's x axis is cost on a log scale
+        parser.error("--pareto needs a positive hourly_cost_usd in workload.json")
     parts = [f"# {res.parent.name} ({res.name})", "",
              (f"Requests: {work['requests']}, pairs: {work['items']}, cost basis: "
               f"{work.get('hourly_cost_source') or 'none'}"), "",
