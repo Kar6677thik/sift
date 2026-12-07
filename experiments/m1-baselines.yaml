@@ -6,6 +6,7 @@ splits: [dev, test]
 k: 500
 keep_top: 100
 resamples: 10000
+encode_fp16: true  # catalogue embedding in FP16 on the T4 (ADR-0004)
 retrievers:
   - {name: bm25, kind: bm25}
   - {name: zeroshot-bge-small, kind: dense, model: BAAI/bge-small-en-v1.5, query_prefix: bge}
@@ -16,4 +17,5 @@ rerank:
   apply_to: [bm25, zeroshot-bge-small, hybrid]
   batch_size: 256
   max_length: 256
+  fp16: true
 metrics: [ndcg@10, recall@100, recall@500, mrr@10]
