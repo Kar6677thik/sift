@@ -156,6 +156,27 @@ def index(
 
 
 @app.command()
+def e2e(
+    config: Path = typer.Argument(..., exists=True, help="experiments/<name>.yaml"),
+    dataset: str = typer.Option(..., help="Dataset artifact digest"),
+    results: Path = typer.Option(Path("results")),
+) -> None:
+    """End-to-end /search load test against a real server process."""
+    from sift.entrypoints.experiments.config import E2eExperiment, load_yaml  # noqa: PLC0415
+    from sift.entrypoints.experiments.e2e import run_e2e  # noqa: PLC0415
+
+    raw = load_yaml(config)
+    out = run_e2e(
+        E2eExperiment.model_validate(raw),
+        dataset_digest=dataset,
+        store_root=Settings().artifacts_dir,
+        results_root=results,
+        raw_config=raw,
+    )
+    typer.echo(str(out))
+
+
+@app.command()
 def serve() -> None:
     """Run the search API (configuration from SIFT_* environment variables)."""
     import uvicorn  # noqa: PLC0415

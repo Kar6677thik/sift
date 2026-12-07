@@ -1,0 +1,153 @@
+"""End-to-end load test: build the index offline, start ``sift serve``, drive ``/search``.
+
+The load generator is open-loop (Poisson arrivals, latency measured from the scheduled send
+time) and runs in this process; the server is a separate process, as in production.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+import time
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import numpy as np
+import pandas as pd
+import structlog
+
+from sift import bootstrap
+from sift.adapters.faiss_index import IndexSpec
+from sift.entrypoints.experiments.results import new_result_dir, write_json
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sift.entrypoints.experiments.config import E2eExperiment
+
+log = structlog.get_logger()
+POLL_S = 2.0
+
+
+async def _load(base: str, queries: list[str], exp: E2eExperiment, rps: float,
+                seed: int) -> list[dict[str, Any]]:  # fmt: skip
+    rng = np.random.default_rng(seed)
+    arrivals = np.cumsum(rng.exponential(1.0 / rps, size=int(rps * exp.duration_s * 1.5) + 16))
+    arrivals = arrivals[arrivals < exp.duration_s]
+    rows: list[dict[str, Any]] = []
+    limits = httpx.Limits(max_connections=512, max_keepalive_connections=512)
+    async with httpx.AsyncClient(base_url=base, timeout=exp.request_timeout_s,
+                                 limits=limits) as client:  # fmt: skip
+        start = time.perf_counter()
+
+        async def one(i: int, at: float) -> None:
+            params: dict[str, str | int] = {
+                "q": queries[i % len(queries)],
+                "k": 10,
+                "hybrid": str(exp.hybrid).lower(),
+            }
+            row: dict[str, Any] = {"i": i}
+            try:
+                r = await client.get("/search", params=params)
+                row["status"] = r.status_code
+                if r.status_code == 200:  # noqa: PLR2004
+                    body = r.json()
+                    row |= {f"stage_{k}_ms": v for k, v in body["timings_ms"].items()}
+                    row["degraded"] = ",".join(body["degraded"])
+            except httpx.HTTPError as exc:
+                row["status"] = -1
+                row["error"] = type(exc).__name__
+            row["latency_ms"] = (time.perf_counter() - (start + at)) * 1e3
+            rows.append(row)
+
+        tasks = []
+        for i, at in enumerate(arrivals):
+            delay = start + float(at) - time.perf_counter()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            tasks.append(asyncio.create_task(one(i, float(at))))
+        await asyncio.gather(*tasks)
+    return rows
+
+
+def _wait_ready(base: str, proc: subprocess.Popen[bytes], timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            msg = f"server exited with {proc.returncode}"
+            raise RuntimeError(msg)
+        try:
+            if httpx.get(f"{base}/readyz", timeout=POLL_S).status_code == 200:  # noqa: PLR2004
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(POLL_S)
+    msg = "server not ready in time"
+    raise TimeoutError(msg)
+
+
+def run_e2e(exp: E2eExperiment, *, dataset_digest: str, store_root: Path, results_root: Path,
+            raw_config: dict[str, Any]) -> Path:  # fmt: skip
+    """Execute the load test and write ``requests.parquet`` and ``summary.csv``."""
+    out = new_result_dir(results_root, exp.name, raw_config | {"dataset_digest": dataset_digest})
+    store = bootstrap.artifact_store(store_root)
+    t0 = time.perf_counter()
+    index_digest, report = bootstrap.index_artifact(
+        store, dataset_digest, model=exp.model, query_prefix=exp.query_prefix,
+        spec=IndexSpec(exp.index_kind),
+    )  # fmt: skip
+    offline = {"index_digest": index_digest, "items": report.items, "embed_s": report.embed_s,
+               "index_s": report.index_s, "total_s": time.perf_counter() - t0}  # fmt: skip
+    queries = list(bootstrap.dataset(store, dataset_digest).queries(exp.split, exp.queries).texts)
+    env = os.environ | {
+        "SIFT_DATASET": dataset_digest, "SIFT_INDEX": index_digest,
+        "SIFT_INDEX_SEARCH_PARAM": str(exp.index_search_param),
+        "SIFT_RERANKER_MODEL": exp.reranker_model, "SIFT_RERANKER_DTYPE": exp.reranker_dtype,
+        "SIFT_RERANK_DEPTH": str(exp.rerank_depth),
+        "SIFT_RERANK_TIMEOUT_MS": str(exp.rerank_timeout_ms),
+        "SIFT_CANDIDATES": str(exp.candidates), "SIFT_BM25": "true",
+        "SIFT_PORT": str(exp.port), "SIFT_HOST": "127.0.0.1", "SIFT_LOG_JSON": "true",
+        "SIFT_ARTIFACTS_DIR": str(store_root),
+    }  # fmt: skip
+    base = f"http://127.0.0.1:{exp.port}"
+    log_file = (out / "server.log").open("wb")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "sift", "serve"], env=env, stdout=log_file, stderr=log_file
+    )
+    rows: list[dict[str, Any]] = []
+    try:
+        _wait_ready(base, proc, exp.ready_timeout_s)
+        asyncio.run(_load(base, queries[:200], exp, rps=min(exp.rps), seed=0))  # warm-up
+        for rps in exp.rps:
+            for rep in range(exp.repetitions):
+                log.info("e2e.load", rps=rps, rep=rep)
+                got = asyncio.run(_load(base, queries, exp, rps, seed=exp.seed + rep))
+                rows.extend({"rps": rps, "rep": rep, **r} for r in got)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log_file.close()
+    df = pd.DataFrame(rows)
+    df.to_parquet(out / "requests.parquet", index=False)
+    summary = []
+    for key, g in df.groupby(["rps", "rep"]):
+        g_rps, g_rep = key
+        ok = g[g.status == 200]  # noqa: PLR2004
+        row: dict[str, Any] = {"rps": g_rps, "rep": g_rep, "sent": len(g), "ok": len(ok),
+                               "errors": int((g.status != 200).sum()),  # noqa: PLR2004
+                               "degraded": int((ok.get("degraded", pd.Series(dtype=str))
+                                                .fillna("") != "").sum())}  # fmt: skip
+        for col in ["latency_ms", *[c for c in ok.columns if c.startswith("stage_")]]:
+            vals = ok[col].dropna()
+            if len(vals):
+                p = np.percentile(vals, [50, 95, 99])
+                row |= {f"{col}_p50": p[0], f"{col}_p95": p[1], f"{col}_p99": p[2]}
+        summary.append(row)
+    pd.DataFrame(summary).to_csv(out / "summary.csv", index=False)
+    write_json(out / "offline.json", offline)
+    return out
