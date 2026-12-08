@@ -47,8 +47,10 @@ def plan(root: Path) -> list[tuple[Path, str, tuple[str, ...]]]:
 
 
 def _linked(run: Path) -> bool:
-    """The run dir, its experiment dir or any file in it is a symbolic link."""
-    return run.is_symlink() or run.parent.is_symlink() or any(f.is_symlink() for f in run.iterdir())
+    """The run dir or its experiment dir is a symlink, or a file in it is a symlink or hard link."""
+    if run.is_symlink() or run.parent.is_symlink():
+        return True
+    return any(f.is_symlink() or (f.is_file() and f.stat().st_nlink > 1) for f in run.iterdir())
 
 
 def _priced(run: Path) -> bool:
@@ -56,7 +58,7 @@ def _priced(run: Path) -> bool:
     try:
         work = json.loads((run / "workload.json").read_text(encoding="utf-8"))
         return float(work.get("hourly_cost_usd", 0.0)) > 0
-    except (OSError, ValueError, TypeError, AttributeError):  # the report itself reports it
+    except Exception:  # noqa: BLE001 - any unreadable file: the report itself reports it
         return False
 
 

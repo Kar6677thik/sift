@@ -43,3 +43,12 @@ def test_malformed_workload_does_not_stop_planning(tmp_path: Path) -> None:
     run = _run(tmp_path, "m5-compression-gpu", "throughput.csv", "quality.csv", "latency.csv")
     (run / "workload.json").write_text("{not json", encoding="utf-8")
     assert plan(tmp_path) == [(run, "analysis.serving_report", ())]
+
+
+def test_hard_linked_file_skips_the_run(tmp_path: Path) -> None:
+    run = _run(tmp_path, "m4-serving-cpu", "throughput.csv", "quality.csv", "latency.csv")
+    (run / "workload.json").write_text("{}", encoding="utf-8")
+    outside = tmp_path / "outside.md"
+    outside.write_text("keep", encoding="utf-8")
+    (run / "tables.md").hardlink_to(outside)
+    assert plan(tmp_path) == []
