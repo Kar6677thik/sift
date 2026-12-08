@@ -16,6 +16,7 @@ from pathlib import Path
 
 # (experiment-name prefix, report module, extra args, every input the report reads). A run
 # missing any input stopped early and is skipped rather than failing the whole regeneration.
+REPORT_TIMEOUT_S = 600  # a report reads a few MB; minutes means it is stuck
 RETRIEVAL = ("summary.csv", "pairwise.csv", "timings.json")
 SERVING = ("throughput.csv", "quality.csv", "latency.csv", "workload.json")
 ROUTES: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
@@ -47,10 +48,15 @@ def plan(root: Path) -> list[tuple[Path, str, tuple[str, ...]]]:
 
 
 def _linked(run: Path) -> bool:
-    """The run dir or its experiment dir is a symlink, or a file in it is a symlink or hard link."""
-    if run.is_symlink() or run.parent.is_symlink():
+    """The run is unsafe to write into: a link, a non-regular entry, or unreadable."""
+    try:
+        if run.is_symlink() or run.parent.is_symlink():
+            return True
+        # only plain, singly linked files: no links, pipes, devices or nested dirs to write through
+        return any(f.is_symlink() or not f.is_file() or f.stat().st_nlink > 1
+                   for f in run.iterdir())  # fmt: skip
+    except OSError:  # unreadable: skip this run, keep the others
         return True
-    return any(f.is_symlink() or (f.is_file() and f.stat().st_nlink > 1) for f in run.iterdir())
 
 
 def _priced(run: Path) -> bool:
@@ -70,7 +76,13 @@ def main() -> None:
     failed = []
     for run, module, extra in jobs:
         cmd = [sys.executable, "-m", module, str(run), *extra]
-        done = subprocess.run(cmd, check=False, capture_output=True, text=True)  # noqa: S603
+        try:
+            done = subprocess.run(cmd, check=False, capture_output=True, text=True,  # noqa: S603
+                                  timeout=REPORT_TIMEOUT_S)  # fmt: skip
+        except subprocess.TimeoutExpired:
+            sys.stdout.write(f"{module} {run}: FAILED (timeout after {REPORT_TIMEOUT_S} s)\n")
+            failed.append(run)
+            continue
         status = "ok" if done.returncode == 0 else f"FAILED ({done.returncode})"
         sys.stdout.write(f"{module} {run}: {status}\n")
         if done.returncode:

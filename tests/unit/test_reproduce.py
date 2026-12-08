@@ -52,3 +52,9 @@ def test_hard_linked_file_skips_the_run(tmp_path: Path) -> None:
     outside.write_text("keep", encoding="utf-8")
     (run / "tables.md").hardlink_to(outside)
     assert plan(tmp_path) == []
+
+
+def test_nested_entry_skips_the_run(tmp_path: Path) -> None:
+    run = _run(tmp_path, "m6-e2e-gpu", "summary.csv", "offline.json")
+    (run / "tables.md").mkdir()  # not a regular file: a report must not write through it
+    assert plan(tmp_path) == []
