@@ -9,7 +9,9 @@ Raw data and generated tables: [`results/m1-baselines/20261207T173822Z/`](../../
   Full manifest in `manifest.json`.
 - **Software**: torch 2.15.0+cu132, sentence-transformers 6.3.0, bm25s 0.3.17, faiss-cpu 1.16.1.
 - **Commit**: `80a405d` (tag `run/80a405d`), seed 1234, dataset digest `f26a1cf5722d2cf0`.
-- **Data**: ESCI English, full 482,105-item catalogue. Dev: 1,000 queries, test: 8,956 queries.
+- **Data**: ESCI English (US locale, `small_version == 1`). The catalogue is every product
+  those examples reference: 482,105 items, all of them judged for some query, not the whole
+  ESCI product file. Dev: 1,000 queries, test: 8,956 queries.
 - **Runs**: BM25 (bm25s); zero-shot `BAAI/bge-small-en-v1.5` (exact search); hybrid = RRF of the
   two; each of those reranked to depth 100 by `cross-encoder/ms-marco-MiniLM-L-6-v2`.
 - **Statistics**: paired randomisation test, 10,000 resamples, Holm correction over the 15

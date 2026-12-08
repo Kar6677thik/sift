@@ -47,8 +47,10 @@ Regenerate with `make reproduce`.
 - **fp16 is the largest single win.** Switching the full stack from fp32 to fp16 takes it
   from 369 to 774 pairs/s (2.10×); against naive that is 4.17×. The NDCG@10 change is −0.0003
   with a 95% CI of [−0.0006, −0.0001], well inside the 0.005 tolerance. Its unadjusted
-  randomisation p is 0.017 (`quality.csv`); Holm over the 12 comparisons against naive gives
-  12 × 0.017 ≈ 0.20, so under ADR-0003 it is not a significant change.
+  randomisation p is 0.017 (`quality.csv`). Under ADR-0003 the family is all 78 pairs of the
+  13 configs. The 12 fp32 configs return identical scores, so the 12 fp16-vs-fp32 pairs share
+  that p and are the smallest in the family; Holm gives min(1, 78 × 0.017) = 1. Not a
+  significant change.
 - **Latency under load.** At 19.4 req/s (50% of the best config's rate) the naive engine is
   over capacity: its p99 is 34,426 ms because the queue grows for the whole window. The full
   stack with fp16 holds p99 at 446 ms. At 7.4 req/s (80% of naive), p99 falls from 1,609 ms
@@ -78,8 +80,10 @@ Regenerate with `make reproduce`.
   2,148 ms against 2,426 ms for the full stack and 3,879 ms for naive. The lowest p99 at that
   point is `only-prefix-kv`, 2,116 ms.
 - Every NDCG@10 CI against naive includes 0.
-- Qwen3 scores higher NDCG@10 than MiniLM on these pools (0.7449 vs 0.7399 naive; different
-  request sets, so not a paired comparison) at about 1/34 of MiniLM-fp16's throughput.
+- The two models ran on different request sets (300 vs 1,000 queries), so their NDCG@10
+  values (0.7449 and 0.7399) are not comparable and we draw no quality conclusion between
+  them. On throughput, Qwen's best config (34.2 pairs/s, `full-minus-micro-batch`) is about
+  1/23 of MiniLM's best (774 pairs/s, `full+fp16`).
 
 ## Limitations
 
