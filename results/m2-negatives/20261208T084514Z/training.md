@@ -72,4 +72,4 @@
 | zeroshot-bge-small | ndcg@10 | 0.3361 | 0.3971 | +0.0610 * | [+0.0573, +0.0647] | 0.0012 |
 | zeroshot-bge-small | mrr@10 | 0.4942 | 0.5658 | +0.0716 * | [+0.0644, +0.0788] | 0.0012 |
 
-`*` Holm-adjusted p < 0.05 (paired randomisation test). Recall and MRR exclude queries without an Exact item.
+`*` Holm-adjusted p < 0.05 (paired randomisation test). Recall and MRR exclude queries without an Exact item; a row is omitted when no query has one.

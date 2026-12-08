@@ -64,6 +64,8 @@ def matched_rerank(pq: pd.DataFrame, split: str) -> str:
         b = p[p.run == run].set_index("query_id").loc[a.index]
         for metric in RERANK_METRICS:
             keep = a["n_exact"] > 0 if metric in NEEDS_EXACT else np.ones(len(a), dtype=bool)
+            if not keep.any():  # undefined for every query: omit the row, keep the report
+                continue
             c = compare(a.loc[keep, metric].tolist(), b.loc[keep, metric].tolist(), seed=SEED)
             tests.append((base, metric, c))
     adjusted = holm([c.p_value for _, _, c in tests])
@@ -95,7 +97,7 @@ def main() -> None:
     text = (
         "\n\n".join(parts)
         + "\n\n`*` Holm-adjusted p < 0.05 (paired randomisation test). Recall and MRR"
-        " exclude queries without an Exact item.\n"
+        " exclude queries without an Exact item; a row is omitted when no query has one.\n"
     )
     (args.result / "training.md").write_text(text, encoding="utf-8")
     print(text)
