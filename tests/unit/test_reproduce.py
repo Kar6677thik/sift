@@ -37,3 +37,9 @@ def test_unpriced_m5_run_skips_pareto(tmp_path: Path) -> None:
     run = _run(tmp_path, "m5-compression-gpu", "throughput.csv", "quality.csv", "latency.csv")
     (run / "workload.json").write_text('{"hourly_cost_usd": 0}', encoding="utf-8")
     assert plan(tmp_path) == [(run, "analysis.serving_report", ())]
+
+
+def test_malformed_workload_does_not_stop_planning(tmp_path: Path) -> None:
+    run = _run(tmp_path, "m5-compression-gpu", "throughput.csv", "quality.csv", "latency.csv")
+    (run / "workload.json").write_text("{not json", encoding="utf-8")
+    assert plan(tmp_path) == [(run, "analysis.serving_report", ())]

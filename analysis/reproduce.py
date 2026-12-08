@@ -53,8 +53,11 @@ def _linked(run: Path) -> bool:
 
 def _priced(run: Path) -> bool:
     """The serving run recorded a positive hourly cost (needed for the Pareto plot)."""
-    work = json.loads((run / "workload.json").read_text(encoding="utf-8"))
-    return float(work.get("hourly_cost_usd", 0.0)) > 0
+    try:
+        work = json.loads((run / "workload.json").read_text(encoding="utf-8"))
+        return float(work.get("hourly_cost_usd", 0.0)) > 0
+    except (OSError, ValueError, TypeError, AttributeError):  # the report itself reports it
+        return False
 
 
 def main() -> None:
