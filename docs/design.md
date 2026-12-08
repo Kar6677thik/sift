@@ -94,9 +94,9 @@ flowchart LR
   subgraph online["Online: GET /search"]
     Q[query] --> QT[query tower]
     QT --> ANN[ANN top-K]
-    Q -. "hybrid=true or dense down" .-> BM[BM25 top-K]
-    ANN -- "default: dense only" --> R[reranker engine<br/>micro-batcher + stages]
-    ANN -. hybrid .-> F[RRF fusion<br/>hybrid, or BM25 alone<br/>when dense fails]
+    Q -.->|"hybrid=true or dense down"| BM[BM25 top-K]
+    ANN -->|"default: dense only"| R[reranker engine<br/>micro-batcher + stages]
+    ANN -.->|hybrid| F[RRF fusion<br/>hybrid, or BM25 alone<br/>when dense fails]
     BM -.-> F
     F -.-> R
     R --> O[results + per-stage timings]
