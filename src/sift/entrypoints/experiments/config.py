@@ -136,6 +136,9 @@ class TrainConfig(_Strict):
     max_seq_length: int = 256
     fp16: bool = False
     max_pairs: int | None = None  # for smoke runs only
+    # Compute budget: a random subset of train queries (drawn once with the experiment seed),
+    # shared by every strategy and seed so the comparison stays paired. None = all queries.
+    train_queries: int | None = Field(default=None, ge=1)
 
 
 class TrainingExperiment(_Strict):

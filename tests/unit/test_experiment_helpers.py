@@ -133,3 +133,20 @@ def test_closed_loop_concurrency_must_fit_the_queue() -> None:
     raw = {"name": "x", "concurrency": 8, "configs": [{"name": "a", "options": {"queue_size": 4}}]}
     with pytest.raises(ValidationError, match="queue_size 4 < concurrency 8"):
         ServingExperiment.model_validate(raw)
+
+
+def test_sample_queries_is_seeded_and_keeps_judgements() -> None:
+    from sift.application.dataset import QuerySet  # noqa: PLC0415
+    from sift.domain.model import EsciLabel, Judgement  # noqa: PLC0415
+    from sift.entrypoints.experiments.training import sample_queries  # noqa: PLC0415
+
+    ids = [f"q{i}" for i in range(10)]
+    qs = QuerySet(ids=ids, texts=[f"text {i}" for i in ids],
+                  judgements=[Judgement(q, f"i{q}", EsciLabel.EXACT) for q in ids])  # fmt: skip
+    a, b = sample_queries(qs, 4, seed=7), sample_queries(qs, 4, seed=7)
+    assert list(a.ids) == list(b.ids)
+    assert len(a) == 4
+    assert {j.query_id for j in a.judgements} == set(a.ids)
+    assert all(a.exact(q) == {f"i{q}"} for q in a.ids)
+    assert sample_queries(qs, None, seed=7) is qs
+    assert sample_queries(qs, 50, seed=7) is qs

@@ -19,6 +19,7 @@ import structlog
 
 from sift import bootstrap
 from sift.adapters.st_trainer import TrainSettings, Triple, fine_tune
+from sift.application.dataset import QuerySet
 from sift.application.retrieve import lexical_run
 from sift.domain.model import EsciLabel
 from sift.domain.negatives import (
@@ -38,12 +39,24 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sift.adapters.cross_encoder import CrossEncoderScorer
-    from sift.application.dataset import Catalogue, QuerySet
+    from sift.application.dataset import Catalogue
     from sift.entrypoints.experiments.config import (
         TrainingExperiment,
     )
 
 log = structlog.get_logger()
+
+
+def sample_queries(queries: QuerySet, budget: int | None, seed: int) -> QuerySet:
+    """A seeded random subset of ``budget`` queries with their judgements (all when None)."""
+    if budget is None or budget >= len(queries):
+        return queries
+    keep = set(random.Random(seed).sample(sorted(queries.ids), budget))
+    pairs = [(q, t) for q, t in zip(queries.ids, queries.texts, strict=True) if q in keep]
+    return QuerySet(
+        ids=[q for q, _ in pairs], texts=[t for _, t in pairs],
+        judgements=[j for j in queries.judgements if j.query_id in keep],
+    )  # fmt: skip
 
 
 def build_pool(train: QuerySet, cat: Catalogue, mined: dict[str, list[str]]) -> TrainingPool:
@@ -96,14 +109,14 @@ def run_training(
     store = bootstrap.artifact_store(store_root)
     ds = bootstrap.dataset(store, dataset_digest)
     limit = exp.evaluation.dataset.query_limit
-    train = ds.queries("train", limit=limit)
+    train = sample_queries(ds.queries("train", limit=limit), exp.train.train_queries, exp.seed)
     dev = ds.queries("dev", limit=limit)
     cat = ds.catalogue()
     if exp.evaluation.dataset.judged_catalogue_only:  # smoke runs
         cat = judged_only(cat, [train, dev, *(ds.queries(s, limit=limit)
                                              for s in exp.evaluation.splits)])  # fmt: skip
     texts = dict(zip(cat.ids, cat.texts, strict=True))
-    stats: dict[str, Any] = {}
+    stats: dict[str, Any] = {"train_queries": len(train)}
 
     t0 = time.perf_counter()
     bm = bootstrap.bm25(list(cat.texts))
@@ -111,6 +124,7 @@ def run_training(
     mined = {q: list(v) for q, v in mined_run.rankings.items()}
     stats["mine_s"] = time.perf_counter() - t0
     del bm
+    log.info("training.mined", queries=len(train), seconds=round(stats["mine_s"]))
     pool = build_pool(train, cat, mined)
 
     scores: dict[tuple[str, str], float] = {}
@@ -133,10 +147,11 @@ def run_training(
             "score_s": time.perf_counter() - t0,
         }
         del scorer
+        log.info("training.filtered", **stats["filter"])
 
     prefix = bootstrap.query_prefix(exp.query_prefix)
     q_text = dict(zip(train.ids, train.texts, strict=True))
-    settings = TrainSettings(**exp.train.model_dump(exclude={"max_pairs"}))
+    settings = TrainSettings(**exp.train.model_dump(exclude={"max_pairs", "train_queries"}))
     model_dirs: dict[tuple[str, int], str] = {}
     stats["strategies"] = {}
     for name in exp.strategies:

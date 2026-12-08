@@ -8,7 +8,10 @@ query_prefix: bge
 strategies: [random, in-batch, bm25-hard, esci-irrelevant, bm25-hard-filtered]
 mine_depth: 30
 filter: {model: cross-encoder/ms-marco-MiniLM-L-6-v2, positive_quantile: 0.5}
-train: {epochs: 1, batch_size: 128, mini_batch_size: 32, learning_rate: 2.0e-5, warmup_ratio: 0.1, max_seq_length: 256, fp16: false}
+# Compute budget (ADR-0004): the first full-size attempt (all 20,888 train queries, fp32,
+# 256 tokens) was stopped by Kaggle's 12 h limit while still training. fp16, 128 tokens and an
+# 8,000-query subset shared by every run keep the 15 trainings well inside one session.
+train: {epochs: 1, batch_size: 128, mini_batch_size: 32, learning_rate: 2.0e-5, warmup_ratio: 0.1, max_seq_length: 128, fp16: true, train_queries: 8000}
 rerank_seeds: [1]
 evaluation:
   name: m2-negatives

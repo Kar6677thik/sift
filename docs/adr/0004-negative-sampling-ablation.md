@@ -48,3 +48,24 @@ filter) on ESCI, where "Irrelevant" labels play the role of seen-but-not-booked.
   sampler only removes repeated texts. Every strategy uses the same in-batch term, so this
   affects all arms alike; the share of such batch collisions is not yet measured. A
   label-aware batch sampler or loss mask is the fix if it turns out to matter.
+
+## Amendment (2026-12-07): compute budget
+
+The first full-size run (all 20,888 English train queries, about 180k Exact pairs per model,
+fp32, 256 tokens, 5 strategies × 3 seeds) used Kaggle's whole 12-hour session and was stopped
+while still training, so it produced no results. A rough count of the work explains it:
+roughly 1,400 optimiser steps per model, each encoding 384 sequences twice (GradCache), times
+15 models.
+
+We now train on a fixed random subset of **8,000 train queries** (drawn once with the
+experiment seed and shared by every strategy and seed, so the comparison stays paired), with
+**fp16 mixed precision** and **128-token** inputs. Evaluation is unchanged: full 482k-item
+catalogue, every dev and test query.
+
+- Absolute gains over the zero-shot model are expected to be smaller than with the full train
+  split; the claim under test is the *ordering* of the strategies, which this budget keeps
+  comparable.
+- The runner now streams each job's log into `runner.log` as it runs, so a session that hits
+  the time limit still shows how far it got.
+- Rejected: splitting the 15 trainings across several sessions. It needs model hand-off
+  between sessions (several GB of outputs) and doubles the fixed set-up cost per session.
