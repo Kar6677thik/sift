@@ -89,20 +89,20 @@ flowchart LR
     T --> E[item tower: embed catalogue]
     E --> I[build ANN index<br/>flat / HNSW / IVF-PQ]
     P --> B[build BM25 index]
-    P --> C[compress item texts<br/>title / trunc / extractive / LLM]
+    P --> C[M5 experiment only:<br/>compress item texts<br/>title / trunc / extractive / LLM]
   end
   subgraph online["Online: GET /search"]
     Q[query] --> QT[query tower]
     QT --> ANN[ANN top-K]
-    Q --> BM[BM25 top-K]
-    ANN --> F[RRF fusion]
-    BM --> F
-    F --> R[reranker engine<br/>micro-batcher + stages]
+    Q -.->|"hybrid=true or dense down"| BM[BM25 top-K]
+    ANN -->|"default: dense only"| R[reranker engine<br/>micro-batcher + stages]
+    ANN -.->|hybrid| F[RRF fusion<br/>hybrid, or BM25 alone<br/>when dense fails]
+    BM -.-> F
+    F -.-> R
     R --> O[results + per-stage timings]
   end
   I -. load .-> ANN
   B -. load .-> BM
-  C -. load .-> R
 ```
 
 ### Reranker engine
