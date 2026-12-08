@@ -6,12 +6,12 @@ Each milestone ends with a green `make check`, a PR and a short results note in
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 Skeleton | tooling, CI, ADR-0001/0002, design doc | done (#1) |
-| M1 Baselines | ESCI pipeline, artifact versioning, BM25 + zero-shot, evaluation harness with significance tests | code done (#4); Kaggle T4 run in progress |
-| M2 Retriever | two-tower training with negatives a–e, offline item tower, ANN indexes, recall-vs-QPS | code done (#5); Kaggle T4 runs in progress |
-| M3 Reranker serving | baseline engine, optimisations 1–4 (batch tokenise, micro-batch + buckets, single forward, gc.freeze) | code done (#6); Kaggle T4 run queued |
-| M4 Advanced serving | shared-prefix KV reuse, ONNX/int8, native path only if profiling justifies it | code done (#7); Kaggle CPU run in progress |
-| M5 Compression | context vs model compression, Pareto plot | code done (#8); Kaggle T4 run pending |
-| M6 Ship | `/search` service, load test, k8s manifests, Grafana dashboard, README, demo | code done (#9); e2e run pending, README after results |
+| M1 Baselines | ESCI pipeline, artifact versioning, BM25 + zero-shot, evaluation harness with significance tests | done (#4); T4 results (#12) |
+| M2 Retriever | two-tower training with negatives a–e, offline item tower, ANN indexes, recall-vs-QPS | code done (#5); ANN results (#12); negative-sampling ablation re-running under the ADR-0004 budget (#11) |
+| M3 Reranker serving | baseline engine, optimisations 1–4 (batch tokenise, micro-batch + buckets, single forward, gc.freeze) | done (#6); T4 results (#12) |
+| M4 Advanced serving | shared-prefix KV reuse, ONNX/int8, native path only if profiling justifies it | done (#7); CPU results (#10) |
+| M5 Compression | context vs model compression, Pareto plot | code done (#8); Kaggle T4 run queued |
+| M6 Ship | `/search` service, load test, k8s manifests, Grafana dashboard, README, demo | code done (#9); README and demo script written; e2e run queued |
 
 ## Deviations from the brief
 
