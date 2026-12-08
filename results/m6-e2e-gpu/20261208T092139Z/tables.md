@@ -4,7 +4,7 @@ Offline index build: 482105 items, embed 831 s, index 240 s.
 
 ## Client-side latency (open loop, from scheduled arrival)
 
-Percentiles cover 200 responses only, computed per repetition; the table shows the median over repetitions.
+Latency percentiles cover HTTP 200 responses only and are computed per repetition; p50/p95/p99 show the median over repetitions and p99 [min–max] its range. sent, errors and degraded are totals over all repetitions.
 
 | offered req/s | sent | errors | degraded | p50 ms | p95 ms | p99 ms | p99 [min–max] |
 |---|---|---|---|---|---|---|---|

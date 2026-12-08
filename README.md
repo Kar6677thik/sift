@@ -183,7 +183,7 @@ Same 1,000 test requests for every row (paired), MiniLM-L6 fp16 on full text as 
 
 One process on a T4: bge-small query tower, HNSW over 482k items, MiniLM-L6 fp16 reranking the
 top 50 with a 500 ms deadline; Poisson load, 3 × 60 s per rate, latency from scheduled arrival.
-Percentiles cover 200 responses only (per repetition, median of 3), so the 100 req/s row
+Latency percentiles cover HTTP 200 responses only (per repetition, median of 3), so the 100 req/s row
 excludes its 7,818 non-200 requests.
 
 | offered req/s | p50 ms | p99 ms | responses degraded | non-200 |

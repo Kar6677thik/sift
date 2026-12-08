@@ -53,8 +53,10 @@ def main() -> None:
         (f"Offline index build: {off['items']} items, embed {off['embed_s']:.0f} s, "
          f"index {off['index_s']:.0f} s."), "",
         "## Client-side latency (open loop, from scheduled arrival)", "",
-        ("Percentiles cover 200 responses only, computed per repetition; the table shows "
-         "the median over repetitions."), "", client, "",
+        ("Latency percentiles cover HTTP 200 responses only and are computed per "
+         "repetition; p50/p95/p99 show the median over repetitions and p99 [min–max] its "
+         "range. sent, errors and degraded are totals over all repetitions."), "",
+        client, "",
         "## Server-side stage timings", "", stages,
     ]) + "\n"  # fmt: skip
     (res / "tables.md").write_text(text, encoding="utf-8")
