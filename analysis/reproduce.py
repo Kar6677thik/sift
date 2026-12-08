@@ -9,6 +9,7 @@ Usage: ``uv run --group analysis python -m analysis.reproduce [results-dir]``
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -34,10 +35,26 @@ def plan(root: Path) -> list[tuple[Path, str, tuple[str, ...]]]:
     """Every (run directory, report module, args) to execute, in a stable order."""
     jobs = []
     for run in sorted(p for p in root.glob("*/*") if p.is_dir()):
+        if _linked(run):  # reports write into the run dir: never follow a link out of the tree
+            continue
         for prefix, module, extra, needs in ROUTES:
             if run.parent.name.startswith(prefix) and all((run / f).is_file() for f in needs):
-                jobs.append((run, module, extra))
+                args = extra
+                if "--pareto" in extra and not _priced(run):  # the plot's x axis is cost
+                    args = tuple(a for a in extra if a != "--pareto")
+                jobs.append((run, module, args))
     return jobs
+
+
+def _linked(run: Path) -> bool:
+    """The run dir, its experiment dir or any file in it is a symbolic link."""
+    return run.is_symlink() or run.parent.is_symlink() or any(f.is_symlink() for f in run.iterdir())
+
+
+def _priced(run: Path) -> bool:
+    """The serving run recorded a positive hourly cost (needed for the Pareto plot)."""
+    work = json.loads((run / "workload.json").read_text(encoding="utf-8"))
+    return float(work.get("hourly_cost_usd", 0.0)) > 0
 
 
 def main() -> None:
