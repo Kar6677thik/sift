@@ -11,12 +11,13 @@ path with `SIFT_DEMO=false` and built artifacts.
 make up    # SIFT_DEMO=true, listens on :8000 and stays in the foreground
 ```
 
-Run every command below in a second terminal.
+Run every command below in a second terminal, from the repository root (the JSON
+formatting uses the project's Python through `uv run`).
 
 ## 0:15 A search, with per-stage timings
 
 ```bash
-curl -s 'localhost:8000/search?q=running%20shoes&k=3' | python -m json.tool
+curl -s 'localhost:8000/search?q=running%20shoes&k=3' | uv run python -m json.tool
 ```
 
 The response lists results plus `timings_ms` for each stage that ran (`encode`, `ann`, `total`)
@@ -25,7 +26,7 @@ and a `degraded` list, empty when every stage answered in time.
 ## 0:35 Hybrid retrieval
 
 ```bash
-curl -s 'localhost:8000/search?q=coffee%20mug&k=2&hybrid=true' | python -m json.tool
+curl -s 'localhost:8000/search?q=coffee%20mug&k=2&hybrid=true' | uv run python -m json.tool
 ```
 
 `hybrid=true` adds BM25 and reciprocal rank fusion; `timings_ms` now includes `bm25` and

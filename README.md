@@ -52,17 +52,19 @@ flowchart LR
     Q[query] --> QT[query tower]
     QT --> ANN[ANN top-K]
     Q -. "hybrid=true or dense down" .-> BM[BM25 top-K]
-    ANN --> F[RRF fusion<br/>hybrid only]
+    ANN -- "default: dense only" --> R[reranker engine<br/>micro-batcher + stages]
+    ANN -. hybrid .-> F[RRF fusion<br/>hybrid, or BM25 alone<br/>when dense fails]
     BM -.-> F
-    F --> R[reranker engine<br/>micro-batcher + stages]
+    F -.-> R
     R --> O[results + per-stage timings]
   end
   I -. load .-> ANN
   B -. load .-> BM
 ```
 
-By default `/search` runs the dense path (query tower → ANN → rerank); BM25 and fusion run
-only with `hybrid=true` or as the fallback when dense fails. The compressed item texts are an
+By default `/search` runs the dense path (query tower → ANN → rerank) and skips fusion; BM25
+and RRF run with `hybrid=true`, or on BM25 alone as the fallback when dense fails. Demo mode
+(`make up`) configures no reranker, so its responses are first-stage order. The compressed item texts are an
 offline M5 experiment; the service reranks the catalogue text as is.
 
 Every stage has a deadline and a degraded mode: reranker down → first-stage order; ANN down →
@@ -139,8 +141,8 @@ this code size.
 
 - Micro-batching alone costs throughput; length buckets turn it into a gain.
 - **`gc.freeze` is a null result here**: the median over repetitions of each run's longest GC
-  pause is at most 1.0 ms in every row, so the 100–300 ms stalls reported by LinkedIn do not
-  occur in this process.
+  pause is at most 1.0 ms in every row, and the longest single pause in any repetition is
+  2.7 ms. The 100–300 ms stalls reported by LinkedIn did not occur in these runs.
 - Under open-loop load at 19.4 req/s the naive engine is over capacity (p99 34.4 s); the full
   stack with fp16 holds p99 at 446 ms.
 - **Qwen3-Reranker-0.6B (T4, fp16):** the full stack reaches 1.51× (22.6 → 34.1 pairs/s).

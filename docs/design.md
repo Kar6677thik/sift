@@ -95,9 +95,10 @@ flowchart LR
     Q[query] --> QT[query tower]
     QT --> ANN[ANN top-K]
     Q -. "hybrid=true or dense down" .-> BM[BM25 top-K]
-    ANN --> F[RRF fusion<br/>hybrid only]
+    ANN -- "default: dense only" --> R[reranker engine<br/>micro-batcher + stages]
+    ANN -. hybrid .-> F[RRF fusion<br/>hybrid, or BM25 alone<br/>when dense fails]
     BM -.-> F
-    F --> R[reranker engine<br/>micro-batcher + stages]
+    F -.-> R
     R --> O[results + per-stage timings]
   end
   I -. load .-> ANN
