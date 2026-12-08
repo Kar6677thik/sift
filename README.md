@@ -89,8 +89,8 @@ to a kind cluster and smoke-tested in CI; the Grafana dashboard is `deploy/grafa
 
 All numbers below are copied from generated tables. Each links to the results note, which links
 the raw data, commit, config, seed and hardware manifest. Test-split retrieval uses 8,956 queries
-over the full catalogue; Δ are paired differences with bootstrap 95% CIs, `*` = Holm-adjusted
-p < 0.05 (ADR-0003).
+over the 482,105-item catalogue (every product the US ESCI examples reference); Δ are paired
+differences with bootstrap 95% CIs, `*` = Holm-adjusted p < 0.05 (ADR-0003).
 
 ### Retrieval ([M1 note](docs/results/m1-baselines.md))
 
@@ -108,13 +108,14 @@ Results note pending.
 
 ### ANN indexes ([M2 ANN note](docs/results/m2-ann.md))
 
-| index (482k × 384-d, FAISS CPU, 4 vCPU) | recall@10 vs exact | batch QPS | single-query p99 | memory |
+| index (482k × 384-d, top 100, FAISS CPU) | recall@10 vs exact | batch QPS (4 threads) | single-query p99 | serialized size |
 |---|---|---|---|---|
 | flat | 1.0000 | 429 | 63.7 ms | 706 MiB |
 | HNSW M=32, efSearch 128 | 0.9666 | 3,767 | 1.1 ms | 831 MiB |
 | IVF-PQ 2048 lists, 48×8-bit, nprobe 256 | 0.5655 | 1,014 | 3.8 ms | 29 MiB |
 
-IVF-PQ's recall plateaus near 0.57 whatever the nprobe: a negative result for this code size.
+IVF-PQ's recall plateaus near 0.57 across nprobe 32–256 (of 2,048 lists): a negative result for
+this code size.
 
 ### Reranker serving ([GPU note](docs/results/m3-serving-gpu.md), [CPU note](docs/results/m4-serving-cpu.md))
 
@@ -126,7 +127,7 @@ IVF-PQ's recall plateaus near 0.57 whatever the nprobe: a negative result for th
 | + cross-request micro-batching | 320 | 1.73× | 0 |
 | + length buckets | 368 | 1.98× | 0 |
 | + `gc.freeze` | 369 | 1.99× | 0 |
-| + fp16 | 774 | 4.17× | −0.0003 [−0.0006, −0.0001] |
+| + fp16 (2.10× over the fp32 stack) | 774 | 4.17× | −0.0003 [−0.0006, −0.0001], not significant |
 
 - Micro-batching alone costs throughput; length buckets turn it into a gain.
 - **`gc.freeze` is a null result here**: GC pauses stay at about 1 ms or less, so the 100–300 ms
