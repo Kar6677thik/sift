@@ -2,7 +2,9 @@
 
 Items: 482105, queries: 8956, catalogue embedding: 914 s
 
-| index | efSearch / nprobe | recall@10 vs exact | batch QPS median [min–max] | single-query p50/p95/p99 ms | memory MiB | build s |
+Every search returns the top 100; recall@10 uses its first 10. Batch QPS uses 4 threads, single-query latency 1 thread. Size is the serialized index (`faiss.serialize_index`), not resident memory.
+
+| index | efSearch / nprobe | recall@10 vs exact | batch QPS median [min–max] | single-query p50/p95/p99 ms | serialized MiB | build s |
 |---|---|---|---|---|---|---|
 | flat | 0 | 1.0000 | 429 [427–430] | 60.708 / 61.718 / 63.651 | 706 | 0.6 |
 | hnsw-m32-efc200 | 16 | 0.8280 | 15353 [15249–15383] | 0.196 / 0.301 / 0.368 | 831 | 184.8 |

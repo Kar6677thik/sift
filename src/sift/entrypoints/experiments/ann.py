@@ -109,6 +109,9 @@ def _sweep(exp: AnnExperiment, out: Path, items: np.ndarray, qv: np.ndarray, thr
         del index
     pd.DataFrame(sweep).to_csv(out / "sweep.csv", index=False)
     pd.DataFrame(builds).to_csv(out / "build.csv", index=False)
-    write_json(out / "timings.json", {"embed_catalogue_s": embed_s, "items": n_items,
-                                      "queries": len(qv)})  # fmt: skip
+    write_json(out / "timings.json", {
+        "embed_catalogue_s": embed_s, "items": n_items, "queries": len(qv),
+        # resolved settings the tables depend on, so the run states them without a source lookup
+        "k": exp.k, "encode_fp16": exp.encode_fp16, "batch_threads": threads, "latency_threads": 1,
+    })  # fmt: skip
     return out

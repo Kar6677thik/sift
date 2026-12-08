@@ -44,8 +44,11 @@ Regenerate with `make reproduce`.
 - **`gc.freeze` has no measurable effect.** The median per-repetition max GC pause is at most
   1.0 ms in every row, so the 100–300 ms stalls reported by LinkedIn do not occur in this
   process. This is a null result for our workload, not a contradiction of theirs.
-- **fp16 is the largest single win: 4.17×**, with an NDCG@10 change of −0.0003 that is
-  statistically detectable but well inside the 0.005 tolerance.
+- **fp16 is the largest single win.** Switching the full stack from fp32 to fp16 takes it
+  from 369 to 774 pairs/s (2.10×); against naive that is 4.17×. The NDCG@10 change is −0.0003
+  with a 95% CI of [−0.0006, −0.0001], well inside the 0.005 tolerance. Its unadjusted
+  randomisation p is 0.017 (`quality.csv`); Holm over the 12 comparisons against naive gives
+  12 × 0.017 ≈ 0.20, so under ADR-0003 it is not a significant change.
 - **Latency under load.** At 19.4 req/s (50% of the best config's rate) the naive engine is
   over capacity: its p99 is 34,426 ms because the queue grows for the whole window. The full
   stack with fp16 holds p99 at 446 ms. At 7.4 req/s (80% of naive), p99 falls from 1,609 ms
@@ -71,9 +74,10 @@ Regenerate with `make reproduce`.
 - **Shared-prefix KV reuse helps on its own**: `only-prefix-kv` (on top of single-forward)
   reaches 33.8 pairs/s, 1.15× over `+single-forward`. On top of micro-batching and length
   buckets it adds only 1% (33.7 → 34.1), so the two overlap in what they save.
-- **The best p99 comes from dropping micro-batching**: at 0.8 req/s, `full-minus-micro-batch`
-  has p99 2,148 ms against 3,879 ms for naive and 2,426 ms for the full stack.
-- No configuration changed NDCG@10 significantly.
+- **Micro-batching costs tail latency here.** At 0.8 req/s, `full-minus-micro-batch` has p99
+  2,148 ms against 2,426 ms for the full stack and 3,879 ms for naive. The lowest p99 at that
+  point is `only-prefix-kv`, 2,116 ms.
+- Every NDCG@10 CI against naive includes 0.
 - Qwen3 scores higher NDCG@10 than MiniLM on these pools (0.7449 vs 0.7399 naive; different
   request sets, so not a paired comparison) at about 1/34 of MiniLM-fp16's throughput.
 

@@ -11,12 +11,17 @@ Raw data, generated table and plot: [`results/m2-ann/20261207T202006Z/`](../../r
   RAM. The T4 is only used to embed the catalogue (914 s).
 - **Commit**: `80a405d`, seed 1234, dataset digest `f26a1cf5722d2cf0`.
 - **Vectors**: zero-shot `BAAI/bge-small-en-v1.5`, 384-d, 482,105 items; 8,956 test queries.
-- **Measures**: recall@10 against exact (flat) search; batched QPS over all queries (4 threads,
-  3 repetitions, median [min–max]); single-query latency over 1,000 queries.
+- **Measures**: every search returns the top 100 (`k: 100`); recall@10 against exact (flat)
+  search uses the first 10. Batched QPS over all queries on 4 threads (3 repetitions, median
+  [min–max]); single-query latency over 1,000 queries on 1 thread.
+- **Size** is the serialized index (`faiss.serialize_index`), a proxy for resident memory, not
+  a measurement of it.
+- **Encoder precision**: fp16 (the `AnnExperiment` default; this run's `config.yaml` leaves it
+  implicit, and later runs record it in `timings.json`).
 
 ## What we found
 
-| index | param | recall@10 vs exact | batch QPS | single-query p99 ms | memory MiB | build s |
+| index | param | recall@10 vs exact | batch QPS | single-query p99 ms | serialized MiB | build s |
 |---|---|---|---|---|---|---|
 | flat | — | 1.0000 | 429 [427–430] | 63.651 | 706 | 0.6 |
 | HNSW M=32, efC=200 | efSearch 64 | 0.9422 | 6385 [6334–6452] | 0.741 | 831 | 184.8 |
@@ -29,16 +34,16 @@ Selected rows; the full sweep is in `tables.md`.
 
 - **HNSW is the practical choice at this scale.** At efSearch 128 it keeps 96.7% of the exact
   top-10 at 8.8× the flat index's batch QPS, and single-query p99 drops from 63.7 ms to 1.1 ms.
-  The memory cost is 18% over flat (831 vs 706 MiB).
-- **IVF-PQ is 24× smaller (29 MiB) but its recall stalls at about 0.57.** Raising nprobe from
+  Its serialized size is 18% over flat (831 vs 706 MiB).
+- **IVF-PQ is 24× smaller serialized (29 MiB) but its recall stalls at about 0.57.** Raising nprobe from
   32 to 256 adds only 0.018 recall, so the probe count is not the limit. The likely cause is
   the product quantiser: 48 sub-quantisers of 8 dimensions with 8-bit codes cannot separate
   near neighbours this close. Re-scoring the IVF-PQ shortlist with full vectors is the usual
   remedy; we did not test it. We keep this as a negative result for this configuration, not
   for IVF-PQ in general.
-- The memory estimates in `docs/design.md` §6 were close: flat 741 MB estimated vs 741 MB
-  measured (706 MiB); HNSW ~0.86 GB estimated vs 872 MB measured; IVF-PQ ~30 MB estimated vs
-  31 MB measured.
+- The size estimates in `docs/design.md` §6 were close: flat 741 MB estimated vs 741 MB
+  serialized (706 MiB); HNSW ~0.86 GB estimated vs 872 MB serialized; IVF-PQ ~30 MB estimated
+  vs 31 MB serialized.
 
 ## Limitations
 

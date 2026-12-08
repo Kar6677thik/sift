@@ -47,7 +47,9 @@ Raw data and generated tables: [`results/m1-baselines/20261207T173822Z/`](../../
 
 - One run, no training seeds: there is nothing to vary for these untrained baselines, so
   `seed_spread.csv` is empty and the CIs reflect query sampling only.
-- `rankings.parquet` (55 MB, every top-500 list) is not committed; its SHA-256 is in
-  `rankings.parquet.sha256` and the file is in the Kaggle kernel output. The tables only need
-  `per_query.parquet`, which is committed.
+- `rankings.parquet` (55 MB: each run's top 100 per query, `keep_top: 100`) is not
+  committed; its SHA-256 is in `rankings.parquet.sha256` and the file is in the Kaggle kernel
+  output. The tables are generated from the committed `summary.csv`, `pairwise.csv` and
+  `timings.json`; `per_query.parquet` (also committed) holds the per-query metrics behind the
+  paired tests.
 - The cross-encoder is trained on MS MARCO (research-use terms, ADR-0006).
