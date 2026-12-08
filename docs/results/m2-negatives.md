@@ -56,9 +56,10 @@ NDCG@10 differences (B − A, 95% CI, `*` = Holm p < 0.05):
 | BM25-hard filtered vs BM25-hard | +0.0081 [+0.0072, +0.0091]\* | +0.0091 [+0.0079, +0.0104]\* |
 
 - **Labelled negatives win, by a small margin.** ESCI Irrelevant negatives give the best
-  first stage on every metric: +0.0097 NDCG@10 over zero-shot and +0.0033 over random
-  negatives, both significant. 42% of its queries have no Irrelevant label and fall back to a
-  random negative, so it is partly a random/labelled mix.
+  first stage on NDCG@10, MRR@10 and Recall@100 (random edges it on Recall@500, 0.7958 vs
+  0.7948): +0.0097 NDCG@10 over zero-shot and +0.0033 over random
+  negatives, both significant. 42% of its training examples use a random-negative fallback
+  (no Irrelevant label for the query), so it is partly a random/labelled mix.
 - **Unfiltered BM25 hard negatives hurt** (negative result). They are the worst fine-tuned
   strategy, significantly below random (−0.0101 NDCG@10) and not better than the zero-shot model
   it started from. Filtering them with the cross-encoder recovers +0.0081, consistent with

@@ -19,7 +19,8 @@ from sift.domain.stats import compare, holm
 
 RERANK_SUFFIX = "+rerank"
 METRICS = ["ndcg@10", "mrr@10", "recall@100"]
-RECALL = {"recall@100", "recall@500"}
+# metrics defined only for queries with an Exact item (matches evaluate.summarise)
+NEEDS_EXACT = {"recall@100", "recall@500", "mrr@10"}
 # reranking permutes the top-100, so recall@100 cannot change: test only the top-heavy metrics
 RERANK_METRICS = ["ndcg@10", "mrr@10"]
 SEED = 1234
@@ -62,7 +63,7 @@ def matched_rerank(pq: pd.DataFrame, split: str) -> str:
         a = p[p.run == base].set_index("query_id")
         b = p[p.run == run].set_index("query_id").loc[a.index]
         for metric in RERANK_METRICS:
-            keep = a["n_exact"] > 0 if metric in RECALL else np.ones(len(a), dtype=bool)
+            keep = a["n_exact"] > 0 if metric in NEEDS_EXACT else np.ones(len(a), dtype=bool)
             c = compare(a.loc[keep, metric].tolist(), b.loc[keep, metric].tolist(), seed=SEED)
             tests.append((base, metric, c))
     adjusted = holm([c.p_value for _, _, c in tests])
@@ -93,8 +94,8 @@ def main() -> None:
         parts.append(f"## {split}: matched-seed rerank\n\n" + matched_rerank(pq, str(split)))
     text = (
         "\n\n".join(parts)
-        + "\n\n`*` Holm-adjusted p < 0.05 (paired randomisation test). Recall excludes queries"
-        " without an Exact item.\n"
+        + "\n\n`*` Holm-adjusted p < 0.05 (paired randomisation test). Recall and MRR"
+        " exclude queries without an Exact item.\n"
     )
     (args.result / "training.md").write_text(text, encoding="utf-8")
     print(text)
