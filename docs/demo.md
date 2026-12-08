@@ -11,7 +11,8 @@ path with `SIFT_DEMO=false` and built artifacts.
 make up    # SIFT_DEMO=true, listens on :8000 and stays in the foreground
 ```
 
-Run every command below in a second terminal, from the repository root (the JSON
+Needs uv 0.13.7 (pinned in `pyproject.toml`). Run every command below in a second terminal,
+from the repository root (the JSON
 formatting uses the project's Python through `uv run`).
 
 ## 0:15 A search, with per-stage timings

@@ -74,7 +74,8 @@ estimates are in [`docs/design.md`](docs/design.md).
 
 ## 3. Quick start
 
-Requires Python 3.12, [uv](https://docs.astral.sh/uv/) and make.
+Requires Python 3.12, [uv](https://docs.astral.sh/uv/) **0.13.7** (pinned by `required-version` in
+`pyproject.toml`; other versions refuse to run) and make.
 
 ```bash
 make setup     # locked environment + git hooks
@@ -142,7 +143,7 @@ this code size.
 - Micro-batching alone costs throughput; length buckets turn it into a gain.
 - **`gc.freeze` is a null result here**: the median over repetitions of each run's longest GC
   pause is at most 1.0 ms in every row, and the longest single pause in any repetition is
-  2.7 ms. The 100–300 ms stalls reported by LinkedIn did not occur in these runs.
+  2.65 ms. The 100–300 ms stalls reported by LinkedIn did not occur in these runs.
 - Under open-loop load at 19.4 req/s the naive engine is over capacity (p99 34.4 s); the full
   stack with fp16 holds p99 at 446 ms.
 - **Qwen3-Reranker-0.6B (T4, fp16):** the full stack reaches 1.51× (22.6 → 34.1 pairs/s).
