@@ -1,0 +1,14 @@
+{
+  "bm25+rerank.dev.rerank_s": 107.44834675800007,
+  "bm25+rerank.test.rerank_s": 949.0672959999999,
+  "bm25.build_s": 92.720481012,
+  "bm25.dev.search_s": 25.601091567000026,
+  "bm25.test.search_s": 221.59178755699992,
+  "hybrid+rerank.dev.rerank_s": 110.53565473100002,
+  "hybrid+rerank.test.rerank_s": 967.0972534679995,
+  "zeroshot-bge-small+rerank.dev.rerank_s": 113.05022562800013,
+  "zeroshot-bge-small+rerank.test.rerank_s": 967.324586409,
+  "zeroshot-bge-small.dev.search_s": 3.4597392240000318,
+  "zeroshot-bge-small.embed_catalogue_s": 886.697913153,
+  "zeroshot-bge-small.test.search_s": 29.09998096199979
+}

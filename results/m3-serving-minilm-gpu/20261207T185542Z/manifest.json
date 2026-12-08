@@ -1,0 +1,37 @@
+{
+  "argv": [
+    "/tmp/venv/bin/sift",
+    "serving",
+    "experiments/m3-serving-minilm-gpu.yaml",
+    "--dataset",
+    "f26a1cf5722d2cf0",
+    "--results",
+    "/tmp/sift/results"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+  "cpu_count": 4,
+  "git_commit": "80a405d93c373c6bfb469bf8175f2c4a61bc958d",
+  "gpu": {
+    "capability": "7.5",
+    "count": 2,
+    "cuda": "13.2",
+    "memory_gb": 14.6,
+    "name": "Tesla T4"
+  },
+  "host": "kaggle",
+  "nvidia_driver": "580.178.04\n580.178.04",
+  "os": "Linux-6.18.55+-x86_64-with-glibc2.39",
+  "packages": {
+    "bm25s": "0.3.17",
+    "faiss-cpu": "1.16.1",
+    "fastapi": "0.165.2",
+    "numpy": "2.5.5",
+    "onnxruntime": "1.32.0",
+    "sentence-transformers": "6.3.0",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.26.0",
+    "uvicorn": "0.55.0"
+  },
+  "python": "3.12.3",
+  "ram_gb": 31.3
+}

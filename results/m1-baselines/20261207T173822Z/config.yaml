@@ -1,0 +1,37 @@
+name: m1-baselines
+seed: 1234
+splits:
+- dev
+- test
+k: 500
+keep_top: 100
+resamples: 10000
+encode_fp16: true
+retrievers:
+- name: bm25
+  kind: bm25
+- name: zeroshot-bge-small
+  kind: dense
+  model: BAAI/bge-small-en-v1.5
+  query_prefix: bge
+- name: hybrid
+  kind: rrf
+  fuse:
+  - bm25
+  - zeroshot-bge-small
+rerank:
+  model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  depth: 100
+  apply_to:
+  - bm25
+  - zeroshot-bge-small
+  - hybrid
+  batch_size: 256
+  max_length: 256
+  fp16: true
+metrics:
+- ndcg@10
+- recall@100
+- recall@500
+- mrr@10
+dataset_digest: f26a1cf5722d2cf0

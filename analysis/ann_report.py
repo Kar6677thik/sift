@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
+import yaml
 
 from analysis._common import fmt_spread, load_json, md_table
 
 MIB = 1024 * 1024
 LAT_COLS = ("lat_p50_ms", "lat_p95_ms", "lat_p99_ms")
+ANN_DEFAULT_K = 100  # AnnExperiment.k default, for runs whose config left it implicit
 
 
 def sweep_table(sweep: pd.DataFrame, build: pd.DataFrame) -> str:
@@ -30,8 +33,16 @@ def sweep_table(sweep: pd.DataFrame, build: pd.DataFrame) -> str:
             f"{float(b['memory_bytes']) / MIB:.0f}", f"{float(b['build_s']):.1f}",
         ])  # fmt: skip
     header = ["index", "efSearch / nprobe", "recall@10 vs exact", "batch QPS median [min–max]",
-              "single-query p50/p95/p99 ms", "memory MiB", "build s"]  # fmt: skip
+              "single-query p50/p95/p99 ms", "serialized MiB", "build s"]  # fmt: skip
     return md_table(header, rows)
+
+
+def _depth(res: Path, timings: dict[str, Any]) -> int:
+    """Search depth k: recorded in timings.json since it was added, else the run's config."""
+    if "k" in timings:
+        return int(timings["k"])
+    cfg = yaml.safe_load((res / "config.yaml").read_text(encoding="utf-8"))
+    return int(cfg.get("k", ANN_DEFAULT_K))
 
 
 def plot(sweep: pd.DataFrame, path: Path) -> None:
@@ -66,7 +77,11 @@ def main() -> None:
     text = "\n".join([
         f"# {res.parent.name} ({res.name})", "",
         (f"Items: {t['items']}, queries: {t['queries']}, catalogue embedding: "
-         f"{t['embed_catalogue_s']:.0f} s"), "", sweep_table(sweep, build), "",
+         f"{t['embed_catalogue_s']:.0f} s"), "",
+        (f"Every search returns the top {_depth(res, t)}; recall@10 uses its first 10. Batch QPS "
+         f"uses {int(sweep.threads.iloc[0])} threads, single-query latency 1 thread. Size is the "
+         "serialized index (`faiss.serialize_index`), not resident memory."), "",
+        sweep_table(sweep, build), "",
         "![recall vs QPS](recall_qps.png)",
     ]) + "\n"  # fmt: skip
     (res / "tables.md").write_text(text, encoding="utf-8")
