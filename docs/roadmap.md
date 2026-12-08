@@ -10,8 +10,8 @@ Each milestone ends with a green `make check`, a PR and a short results note in
 | M2 Retriever | two-tower training with negatives a–e, offline item tower, ANN indexes, recall-vs-QPS | code done (#5); ANN results (#12); negative-sampling ablation re-running under the ADR-0004 budget (#11) |
 | M3 Reranker serving | baseline engine, optimisations 1–4 (batch tokenise, micro-batch + buckets, single forward, gc.freeze) | done (#6); T4 results (#12) |
 | M4 Advanced serving | shared-prefix KV reuse, ONNX/int8, native path only if profiling justifies it | done (#7); CPU results (#10) |
-| M5 Compression | context vs model compression, Pareto plot | code done (#8); Kaggle T4 run queued |
-| M6 Ship | `/search` service, load test, k8s manifests, Grafana dashboard, README, demo | code done (#9); README and demo script written; e2e run queued |
+| M5 Compression | context vs model compression, Pareto plot | done (#8); T4 results in `docs/results/m5-compression.md` |
+| M6 Ship | `/search` service, load test, k8s manifests, Grafana dashboard, README, demo | done (#9, #13); e2e results in `docs/results/m6-e2e.md` |
 
 ## Deviations from the brief
 

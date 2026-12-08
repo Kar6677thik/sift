@@ -154,9 +154,49 @@ this code size.
   and 0.89× of the PyTorch stack it replaces (14.0 vs 15.7 pairs/s). Only dynamic INT8 helps:
   1.09× of naive, Δ NDCG@10 −0.0007 (CI includes 0).
 
-### Context vs model compression (M5) and end-to-end `/search` (M6)
+### Context vs model compression ([M5 note](docs/results/m5-compression.md))
 
-Both are queued on Kaggle. Results notes pending.
+Same 1,000 test requests for every row (paired), MiniLM-L6 fp16 on full text as the reference.
+`*` = Holm-adjusted over all 45 pairs.
+
+| config | pairs/s | vs reference | NDCG@10 Δ [95% CI] |
+|---|---|---|---|
+| L6, full text (reference) | 838 | 1.00× | — |
+| L6, first 48 words | 2,325 | 2.77× | −0.0046 [−0.0097, +0.0006] |
+| L6, extractive summary | 2,188 | 2.61× | −0.0069 [−0.0121, −0.0018] |
+| L6, LLM summary (Qwen2.5-0.5B, offline) | 3,116 | 3.72× | −0.0166 [−0.0246, −0.0088]\* |
+| L6, title only | 4,088 | 4.88× | −0.0165 [−0.0234, −0.0095]\* |
+| MiniLM-L2 (smaller model) | 1,012 | 1.21× | −0.0153 [−0.0214, −0.0093]\* |
+| MiniLM-L12 (larger model) | 681 | 0.81× | +0.0018 [−0.0025, +0.0062] |
+| Qwen3-Reranker-0.6B | 37.4 | 0.04× | +0.0184 [+0.0099, +0.0269]\* |
+
+- **Context compression beats model compression**: truncating items to 48 words is 2.77× faster
+  with no significant loss, while the smaller L2 model is only 1.21× faster and loses 0.0153.
+  This matches the direction of LinkedIn's finding at our scale.
+- **Zero-shot LLM summaries do not pay off**: they lose as much as titles alone and cost 970 s of
+  offline GPU time. LinkedIn's summariser was RL-trained against the ranker; ours is not.
+- Only the 0.6B Qwen reranker is significantly better than L6, at about 22× the cost per pair.
+
+![NDCG@10 vs cost](results/m5-compression-gpu/20261208T082257Z/pareto.png)
+
+### End-to-end `/search` ([M6 note](docs/results/m6-e2e.md))
+
+One process on a T4: bge-small query tower, HNSW over 482k items, MiniLM-L6 fp16 reranking the
+top 50 with a 500 ms deadline; Poisson load, 3 × 60 s per rate, latency from scheduled arrival.
+Latency percentiles cover HTTP 200 responses only (per repetition, median of 3), so the 100 req/s row
+excludes its 7,818 non-200 requests.
+
+| offered req/s | p50 ms | p99 ms | responses degraded | non-200 |
+|---|---|---|---|---|
+| 10 | 245.4 | 568.9 | 12.8% (rerank deadline) | 0 |
+| 25 | 545.5 | 738.5 | 97.5% (rerank skipped) | 0 |
+| 50 | 1,137.4 | 1,655.4 | 99.9% (96% BM25 fallback without rerank) | 2 |
+| 100 | 51,476.5 | 138,488.5 | — | 7,818 |
+
+The reranker sets capacity at about 15–17 req/s (50 pairs per request at 774–838 pairs/s). Up to
+50 req/s the deadlines keep all but 2 requests answered, by skipping the reranker and then the dense
+stages. At 100 req/s the single process collapses because nothing limits admission; an
+admission limit is on the roadmap.
 
 ## 5. Design decisions
 
@@ -191,7 +231,10 @@ Both are queued on Kaggle. Results notes pending.
 
 Milestone status is tracked in [`docs/roadmap.md`](docs/roadmap.md). Next:
 
-- Land the M2 negative-sampling, M5 compression and M6 end-to-end results.
+- Land the M2 negative-sampling results.
+- Admission control in front of the stage deadlines (shed with 503 + `Retry-After`), so
+  overload produces fast rejections instead of the 100 req/s collapse measured in M6.
+- Truncated item text (M5's best trade) in the served reranker path, to raise capacity.
 - Re-score IVF-PQ shortlists with full vectors to test whether the recall plateau is the
   quantiser.
 - A label-aware in-batch negative mask (ADR-0004 consequence).

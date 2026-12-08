@@ -14,6 +14,21 @@ Requests: 300, pairs: 6231, cost basis: assumption: GCP us-central1 on-demand li
 | +onnx-fp32 | full | 14.0 [11.2–14.2] | 0.87× | 3.773 | 10572.1 / 22293.5 / 23337.8 | 0.6 | 0.7196 | +0.0000 [+0.0000, +0.0000] |
 | +onnx-int8 | full | 17.5 [17.2–17.6] | 1.09× | 3.020 | 8369.5 / 16999.0 / 18565.2 | 0.6 | 0.7188 | -0.0007 [-0.0051, +0.0034] |
 
+## NDCG@10: all pairs
+
+21 pairs in the Holm family; pairs with identical per-query scores omitted.
+
+| B vs A | B − A | 95% CI | p | p (Holm) |
+|---|---|---|---|---|
+| +onnx-int8 vs naive | -0.0007 | [-0.0051, +0.0034] | 0.7320 | 1.0000 |
+| +onnx-int8 vs +batched-forward | -0.0007 | [-0.0051, +0.0034] | 0.7320 | 1.0000 |
+| +onnx-int8 vs +batch-tokenize | -0.0007 | [-0.0051, +0.0034] | 0.7320 | 1.0000 |
+| +onnx-int8 vs +micro-batch+buckets | -0.0007 | [-0.0051, +0.0034] | 0.7320 | 1.0000 |
+| +onnx-int8 vs +gc-freeze | -0.0007 | [-0.0051, +0.0034] | 0.7320 | 1.0000 |
+| +onnx-int8 vs +onnx-fp32 | -0.0007 | [-0.0051, +0.0034] | 0.7320 | 1.0000 |
+
+`*` Holm-adjusted p < 0.05 (paired randomisation test).
+
 ## Open-loop latency
 
 | point | config | req/s | p50 ms | p95 ms | p99 ms | p99 [min–max] | completed per rep | rejected (all reps) | GC pause p99 ms |

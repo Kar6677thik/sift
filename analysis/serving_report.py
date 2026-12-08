@@ -11,12 +11,15 @@ import math
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from analysis._common import fmt_spread, load_json, md_table
+from sift.domain import stats
 
 SECONDS_PER_HOUR = 3600
 PAIRS_PER_COST_UNIT = 1_000_000
 LAT_COLS = ("lat_p50_ms", "lat_p95_ms", "lat_p99_ms")
+ALPHA = 0.05  # ADR-0003 significance level (Holm-adjusted)
 
 
 SIG_FIGS = 3
@@ -54,6 +57,35 @@ def throughput_table(thr: pd.DataFrame, quality: pd.DataFrame, hourly_usd: float
               "closed-loop p50/p95/p99 ms", "median per-rep max GC pause ms", "NDCG@10",
               "Δ vs first [95% CI]"]  # fmt: skip
     return md_table(header, rows)
+
+
+def pairwise_quality(per_query: pd.DataFrame, seed: int) -> str:
+    """NDCG@10 for every pair of configs, Holm-adjusted over all pairs (ADR-0003's family).
+
+    Pairs whose per-query scores are identical (p = 1) still count in the family but are not
+    listed, so the table shows only pairs that differ at all.
+    """
+    configs = [c for c in per_query.columns if c != "query_id"]
+    rows: list[tuple[str, str, stats.PairedComparison]] = []
+    for i, a in enumerate(configs):
+        for b in configs[i + 1 :]:
+            xa, xb = per_query[a].tolist(), per_query[b].tolist()
+            rows.append((a, b, stats.compare(xa, xb, seed=seed)))
+    adjusted = stats.holm([c.p_value for _, _, c in rows])
+    lines = [
+        f"{len(rows)} pairs in the Holm family; pairs with identical per-query scores omitted.",
+        "",
+        "| B vs A | B − A | 95% CI | p | p (Holm) |",
+        "|---|---|---|---|---|",
+    ]
+    for (a, b, c), ph in zip(rows, adjusted, strict=True):
+        if c.diff == 0 and c.ci_low == 0 and c.ci_high == 0:
+            continue
+        mark = " *" if ph < ALPHA else ""
+        lines.append(f"| {b} vs {a} | {c.diff:+.4f}{mark} | [{c.ci_low:+.4f}, {c.ci_high:+.4f}] | "
+                     f"{c.p_value:.4f} | {ph:.4f} |")  # fmt: skip
+    lines += ["", "`*` Holm-adjusted p < 0.05 (paired randomisation test)."]
+    return "\n".join(lines)
 
 
 def latency_table(lat: pd.DataFrame) -> str:
@@ -116,6 +148,15 @@ def main() -> None:
              (f"Requests: {work['requests']}, pairs: {work['items']}, cost basis: "
               f"{work.get('hourly_cost_source') or 'none'}"), "",
              "## Throughput and quality", "", throughput_table(thr, quality, hourly)]  # fmt: skip
+    per_query = res / "quality_per_query.parquet"
+    if per_query.is_file():
+        seed = int(yaml.safe_load((res / "config.yaml").read_text(encoding="utf-8")).get("seed", 0))
+        parts += [
+            "",
+            "## NDCG@10: all pairs",
+            "",
+            pairwise_quality(pd.read_parquet(per_query), seed),
+        ]
     try:
         lat = pd.read_csv(res / "latency.csv")
     except pd.errors.EmptyDataError:
