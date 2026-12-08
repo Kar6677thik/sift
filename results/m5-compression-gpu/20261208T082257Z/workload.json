@@ -1,0 +1,21 @@
+{
+  "hourly_cost_source": "assumption: GCP us-central1 on-demand list price, NVIDIA T4 $0.35/h + n1-standard-4 $0.19/h; Kaggle itself is free",
+  "hourly_cost_usd": 0.54,
+  "items": 20054,
+  "mean_items_per_request": 20.054,
+  "mean_words_per_item": {
+    "extractive": 45.753310920945395,
+    "full": 179.35819070904645,
+    "llm-summary": 27.959963325183374,
+    "title": 16.18464751426243,
+    "truncate": 42.20991238793806
+  },
+  "offline_compression_s": {
+    "extractive": 0.3684611630000063,
+    "full": 0.052885176000017964,
+    "llm-summary": 969.928087236,
+    "title": 0.004538909000018521,
+    "truncate": 0.3088387720000014
+  },
+  "requests": 1000
+}
