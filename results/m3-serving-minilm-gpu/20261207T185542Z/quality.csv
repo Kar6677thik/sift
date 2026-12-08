@@ -1,0 +1,14 @@
+config,ndcg@10,diff_vs_base,ci_low,ci_high,p_value,within_tolerance
+naive,0.73992589696497,0.0,0.0,0.0,1.0,True
++batched-forward,0.73992589696497,0.0,0.0,0.0,1.0,True
++batch-tokenize,0.73992589696497,0.0,0.0,0.0,1.0,True
++micro-batch,0.73992589696497,0.0,0.0,0.0,1.0,True
++length-buckets,0.73992589696497,0.0,0.0,0.0,1.0,True
++gc-freeze,0.73992589696497,0.0,0.0,0.0,1.0,True
+only-micro-batch,0.73992589696497,0.0,0.0,0.0,1.0,True
+only-length-buckets,0.73992589696497,0.0,0.0,0.0,1.0,True
+only-gc-freeze,0.73992589696497,0.0,0.0,0.0,1.0,True
+full-minus-batch-tokenize,0.73992589696497,0.0,0.0,0.0,1.0,True
+full-minus-micro-batch,0.73992589696497,0.0,0.0,0.0,1.0,True
+full-minus-length-buckets,0.73992589696497,0.0,0.0,0.0,1.0,True
+full+fp16,0.7396078123506324,-0.00031808461433753207,-0.0006219247001044204,-7.064725608018049e-05,0.0165983401659834,True

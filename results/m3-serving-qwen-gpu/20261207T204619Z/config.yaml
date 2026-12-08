@@ -1,0 +1,118 @@
+name: m3-serving-qwen-gpu
+seed: 1234
+backend:
+  kind: yes-no-llm
+  model: Qwen/Qwen3-Reranker-0.6B
+  dtype: fp16
+  max_length: 256
+split: dev
+queries: 300
+concurrency: 16
+repetitions: 3
+warmup_requests: 10
+latency_points:
+- ref: naive
+  load: 0.8
+- ref: best
+  load: 0.5
+latency_duration_s: 30
+quality_tolerance: 0.005
+hourly_cost_usd: 0.54
+hourly_cost_source: 'assumption: GCP us-central1 on-demand list price, NVIDIA T4 $0.35/h
+  + n1-standard-4 $0.19/h; Kaggle itself is free'
+configs:
+- name: naive
+- name: +batched-forward
+  options:
+    forward_batch: 32
+- name: +batch-tokenize
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+- name: +single-forward
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+- name: +micro-batch
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    micro_batch: true
+    max_batch_pairs: 128
+    max_wait_ms: 5
+- name: +length-buckets
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    micro_batch: true
+    max_batch_pairs: 128
+    max_wait_ms: 5
+    length_buckets: true
+- name: +gc-freeze
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    micro_batch: true
+    max_batch_pairs: 128
+    max_wait_ms: 5
+    length_buckets: true
+    gc_freeze: true
+- name: +prefix-kv
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    micro_batch: true
+    max_batch_pairs: 128
+    max_wait_ms: 5
+    length_buckets: true
+    gc_freeze: true
+    prefix_kv: true
+- name: only-micro-batch
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    micro_batch: true
+    max_batch_pairs: 128
+    max_wait_ms: 5
+- name: only-length-buckets
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    length_buckets: true
+- name: only-gc-freeze
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    gc_freeze: true
+- name: only-prefix-kv
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    prefix_kv: true
+- name: full-minus-single-forward-and-prefix-kv
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    micro_batch: true
+    max_batch_pairs: 128
+    max_wait_ms: 5
+    length_buckets: true
+    gc_freeze: true
+- name: full-minus-micro-batch
+  options:
+    forward_batch: 32
+    batch_tokenize: true
+    single_forward: true
+    length_buckets: true
+    gc_freeze: true
+    prefix_kv: true
+dataset_digest: f26a1cf5722d2cf0
