@@ -112,6 +112,9 @@ def _sweep(exp: AnnExperiment, out: Path, items: np.ndarray, qv: np.ndarray, thr
     write_json(out / "timings.json", {
         "embed_catalogue_s": embed_s, "items": n_items, "queries": len(qv),
         # resolved settings the tables depend on, so the run states them without a source lookup
-        "k": exp.k, "encode_fp16": exp.encode_fp16, "batch_threads": threads, "latency_threads": 1,
+        "k": exp.k, "encode_fp16": exp.encode_fp16,
+        # what actually ran: bootstrap.encoder casts to fp16 only on CUDA
+        "encode_precision": "fp16" if exp.encode_fp16 and bootstrap.device() == "cuda" else "fp32",
+        "batch_threads": threads, "latency_threads": 1,
     })  # fmt: skip
     return out
