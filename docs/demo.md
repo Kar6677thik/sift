@@ -7,13 +7,14 @@ path with `SIFT_DEMO=false` and built artifacts.
 
 ## 0:00 Start the service
 
+Needs uv 0.13.7 (pinned by `required-version` in `pyproject.toml`) and a `make setup` run.
+
 ```bash
 make up    # SIFT_DEMO=true, listens on :8000 and stays in the foreground
 ```
 
-Needs uv 0.13.7 (pinned in `pyproject.toml`). Run every command below in a second terminal,
-from the repository root (the JSON
-formatting uses the project's Python through `uv run`).
+Run every command below in a second terminal, from the repository root (the JSON formatting
+uses the project's Python through `uv run`).
 
 ## 0:15 A search, with per-stage timings
 
