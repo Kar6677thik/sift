@@ -20,6 +20,27 @@ Requests: 1000, pairs: 19994, cost basis: assumption: GCP us-central1 on-demand 
 | full-minus-length-buckets | full | 320 [320–323] | 1.72× | 0.469 | 793.3 / 1581.6 / 1609.7 | 0.6 | 0.7399 | +0.0000 [+0.0000, +0.0000] |
 | full+fp16 | full | 774 [770–782] | 4.17× | 0.194 | 333.1 / 693.1 / 732.8 | 0.6 | 0.7396 | -0.0003 [-0.0006, -0.0001] |
 
+## NDCG@10: all pairs
+
+78 pairs in the Holm family; pairs with identical per-query scores omitted.
+
+| B vs A | B − A | 95% CI | p | p (Holm) |
+|---|---|---|---|---|
+| full+fp16 vs naive | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs +batched-forward | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs +batch-tokenize | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs +micro-batch | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs +length-buckets | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs +gc-freeze | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs only-micro-batch | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs only-length-buckets | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs only-gc-freeze | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs full-minus-batch-tokenize | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs full-minus-micro-batch | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+| full+fp16 vs full-minus-length-buckets | -0.0003 | [-0.0006, -0.0001] | 0.0166 | 1.0000 |
+
+`*` Holm-adjusted p < 0.05 (paired randomisation test).
+
 ## Open-loop latency
 
 | point | config | req/s | p50 ms | p95 ms | p99 ms | p99 [min–max] | completed per rep | rejected (all reps) | GC pause p99 ms |

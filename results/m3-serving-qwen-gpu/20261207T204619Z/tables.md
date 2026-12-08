@@ -21,6 +21,99 @@ Requests: 300, pairs: 6231, cost basis: assumption: GCP us-central1 on-demand li
 | full-minus-single-forward-and-prefix-kv | full | 33.7 [33.6–33.7] | 1.49× | 4.455 | 10282.0 / 14182.3 / 15097.4 | 0.9 | 0.7444 | -0.0004 [-0.0012, +0.0003] |
 | full-minus-micro-batch | full | 34.2 [34.1–34.2] | 1.51× | 4.390 | 9475.7 / 11591.4 / 11946.7 | 0.6 | 0.7444 | -0.0004 [-0.0016, +0.0005] |
 
+## NDCG@10: all pairs
+
+91 pairs in the Holm family; pairs with identical per-query scores omitted.
+
+| B vs A | B − A | 95% CI | p | p (Holm) |
+|---|---|---|---|---|
+| +batched-forward vs naive | -0.0003 | [-0.0011, +0.0004] | 0.3818 | 1.0000 |
+| +batch-tokenize vs naive | -0.0003 | [-0.0011, +0.0004] | 0.3818 | 1.0000 |
+| +single-forward vs naive | +0.0002 | [-0.0005, +0.0009] | 0.6895 | 1.0000 |
+| +micro-batch vs naive | +0.0005 | [-0.0001, +0.0014] | 0.1788 | 1.0000 |
+| +length-buckets vs naive | +0.0003 | [-0.0002, +0.0010] | 0.3412 | 1.0000 |
+| +gc-freeze vs naive | +0.0003 | [-0.0002, +0.0010] | 0.3412 | 1.0000 |
+| +prefix-kv vs naive | -0.0004 | [-0.0016, +0.0005] | 0.5210 | 1.0000 |
+| only-micro-batch vs naive | +0.0005 | [-0.0001, +0.0014] | 0.1788 | 1.0000 |
+| only-length-buckets vs naive | +0.0002 | [-0.0005, +0.0009] | 0.6895 | 1.0000 |
+| only-gc-freeze vs naive | +0.0002 | [-0.0005, +0.0009] | 0.6895 | 1.0000 |
+| only-prefix-kv vs naive | -0.0004 | [-0.0016, +0.0005] | 0.5579 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs naive | -0.0004 | [-0.0012, +0.0003] | 0.2724 | 1.0000 |
+| full-minus-micro-batch vs naive | -0.0004 | [-0.0016, +0.0005] | 0.5210 | 1.0000 |
+| +single-forward vs +batched-forward | +0.0005 | [-0.0001, +0.0012] | 0.1465 | 1.0000 |
+| +micro-batch vs +batched-forward | +0.0009 | [+0.0001, +0.0018] | 0.0380 | 1.0000 |
+| +length-buckets vs +batched-forward | +0.0007 | [+0.0000, +0.0014] | 0.0753 | 1.0000 |
+| +gc-freeze vs +batched-forward | +0.0007 | [+0.0000, +0.0014] | 0.0753 | 1.0000 |
+| +prefix-kv vs +batched-forward | -0.0001 | [-0.0014, +0.0011] | 0.9103 | 1.0000 |
+| only-micro-batch vs +batched-forward | +0.0009 | [+0.0001, +0.0018] | 0.0380 | 1.0000 |
+| only-length-buckets vs +batched-forward | +0.0005 | [-0.0001, +0.0012] | 0.1465 | 1.0000 |
+| only-gc-freeze vs +batched-forward | +0.0005 | [-0.0001, +0.0012] | 0.1465 | 1.0000 |
+| only-prefix-kv vs +batched-forward | -0.0001 | [-0.0014, +0.0011] | 0.9396 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +batched-forward | -0.0001 | [-0.0007, +0.0005] | 0.8184 | 1.0000 |
+| full-minus-micro-batch vs +batched-forward | -0.0001 | [-0.0014, +0.0011] | 0.9103 | 1.0000 |
+| +single-forward vs +batch-tokenize | +0.0005 | [-0.0001, +0.0012] | 0.1465 | 1.0000 |
+| +micro-batch vs +batch-tokenize | +0.0009 | [+0.0001, +0.0018] | 0.0380 | 1.0000 |
+| +length-buckets vs +batch-tokenize | +0.0007 | [+0.0000, +0.0014] | 0.0753 | 1.0000 |
+| +gc-freeze vs +batch-tokenize | +0.0007 | [+0.0000, +0.0014] | 0.0753 | 1.0000 |
+| +prefix-kv vs +batch-tokenize | -0.0001 | [-0.0014, +0.0011] | 0.9103 | 1.0000 |
+| only-micro-batch vs +batch-tokenize | +0.0009 | [+0.0001, +0.0018] | 0.0380 | 1.0000 |
+| only-length-buckets vs +batch-tokenize | +0.0005 | [-0.0001, +0.0012] | 0.1465 | 1.0000 |
+| only-gc-freeze vs +batch-tokenize | +0.0005 | [-0.0001, +0.0012] | 0.1465 | 1.0000 |
+| only-prefix-kv vs +batch-tokenize | -0.0001 | [-0.0014, +0.0011] | 0.9396 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +batch-tokenize | -0.0001 | [-0.0007, +0.0005] | 0.8184 | 1.0000 |
+| full-minus-micro-batch vs +batch-tokenize | -0.0001 | [-0.0014, +0.0011] | 0.9103 | 1.0000 |
+| +micro-batch vs +single-forward | +0.0004 | [-0.0002, +0.0011] | 0.3088 | 1.0000 |
+| +length-buckets vs +single-forward | +0.0002 | [-0.0003, +0.0007] | 0.5837 | 1.0000 |
+| +gc-freeze vs +single-forward | +0.0002 | [-0.0003, +0.0007] | 0.5837 | 1.0000 |
+| +prefix-kv vs +single-forward | -0.0006 | [-0.0018, +0.0004] | 0.3673 | 1.0000 |
+| only-micro-batch vs +single-forward | +0.0004 | [-0.0002, +0.0011] | 0.3088 | 1.0000 |
+| only-prefix-kv vs +single-forward | -0.0005 | [-0.0018, +0.0005] | 0.3934 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +single-forward | -0.0006 | [-0.0014, +0.0002] | 0.1923 | 1.0000 |
+| full-minus-micro-batch vs +single-forward | -0.0006 | [-0.0018, +0.0004] | 0.3673 | 1.0000 |
+| +length-buckets vs +micro-batch | -0.0002 | [-0.0008, +0.0001] | 0.5485 | 1.0000 |
+| +gc-freeze vs +micro-batch | -0.0002 | [-0.0008, +0.0001] | 0.5485 | 1.0000 |
+| +prefix-kv vs +micro-batch | -0.0010 | [-0.0023, +0.0000] | 0.1023 | 1.0000 |
+| only-length-buckets vs +micro-batch | -0.0004 | [-0.0011, +0.0002] | 0.3088 | 1.0000 |
+| only-gc-freeze vs +micro-batch | -0.0004 | [-0.0011, +0.0002] | 0.3088 | 1.0000 |
+| only-prefix-kv vs +micro-batch | -0.0009 | [-0.0022, +0.0000] | 0.1101 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +micro-batch | -0.0009 | [-0.0019, -0.0002] | 0.0135 | 1.0000 |
+| full-minus-micro-batch vs +micro-batch | -0.0010 | [-0.0023, +0.0000] | 0.1023 | 1.0000 |
+| +prefix-kv vs +length-buckets | -0.0007 | [-0.0019, +0.0001] | 0.2077 | 1.0000 |
+| only-micro-batch vs +length-buckets | +0.0002 | [-0.0001, +0.0008] | 0.5485 | 1.0000 |
+| only-length-buckets vs +length-buckets | -0.0002 | [-0.0007, +0.0003] | 0.5837 | 1.0000 |
+| only-gc-freeze vs +length-buckets | -0.0002 | [-0.0007, +0.0003] | 0.5837 | 1.0000 |
+| only-prefix-kv vs +length-buckets | -0.0007 | [-0.0019, +0.0001] | 0.2243 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +length-buckets | -0.0007 | [-0.0015, -0.0001] | 0.0130 | 1.0000 |
+| full-minus-micro-batch vs +length-buckets | -0.0007 | [-0.0019, +0.0001] | 0.2077 | 1.0000 |
+| +prefix-kv vs +gc-freeze | -0.0007 | [-0.0019, +0.0001] | 0.2077 | 1.0000 |
+| only-micro-batch vs +gc-freeze | +0.0002 | [-0.0001, +0.0008] | 0.5485 | 1.0000 |
+| only-length-buckets vs +gc-freeze | -0.0002 | [-0.0007, +0.0003] | 0.5837 | 1.0000 |
+| only-gc-freeze vs +gc-freeze | -0.0002 | [-0.0007, +0.0003] | 0.5837 | 1.0000 |
+| only-prefix-kv vs +gc-freeze | -0.0007 | [-0.0019, +0.0001] | 0.2243 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +gc-freeze | -0.0007 | [-0.0015, -0.0001] | 0.0130 | 1.0000 |
+| full-minus-micro-batch vs +gc-freeze | -0.0007 | [-0.0019, +0.0001] | 0.2077 | 1.0000 |
+| only-micro-batch vs +prefix-kv | +0.0010 | [-0.0000, +0.0023] | 0.1023 | 1.0000 |
+| only-length-buckets vs +prefix-kv | +0.0006 | [-0.0004, +0.0018] | 0.3673 | 1.0000 |
+| only-gc-freeze vs +prefix-kv | +0.0006 | [-0.0004, +0.0018] | 0.3673 | 1.0000 |
+| only-prefix-kv vs +prefix-kv | +0.0000 | [+0.0000, +0.0001] | 0.5005 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs +prefix-kv | +0.0000 | [-0.0010, +0.0012] | 0.9901 | 1.0000 |
+| only-length-buckets vs only-micro-batch | -0.0004 | [-0.0011, +0.0002] | 0.3088 | 1.0000 |
+| only-gc-freeze vs only-micro-batch | -0.0004 | [-0.0011, +0.0002] | 0.3088 | 1.0000 |
+| only-prefix-kv vs only-micro-batch | -0.0009 | [-0.0022, +0.0000] | 0.1101 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs only-micro-batch | -0.0009 | [-0.0019, -0.0002] | 0.0135 | 1.0000 |
+| full-minus-micro-batch vs only-micro-batch | -0.0010 | [-0.0023, +0.0000] | 0.1023 | 1.0000 |
+| only-prefix-kv vs only-length-buckets | -0.0005 | [-0.0018, +0.0005] | 0.3934 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs only-length-buckets | -0.0006 | [-0.0014, +0.0002] | 0.1923 | 1.0000 |
+| full-minus-micro-batch vs only-length-buckets | -0.0006 | [-0.0018, +0.0004] | 0.3673 | 1.0000 |
+| only-prefix-kv vs only-gc-freeze | -0.0005 | [-0.0018, +0.0005] | 0.3934 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs only-gc-freeze | -0.0006 | [-0.0014, +0.0002] | 0.1923 | 1.0000 |
+| full-minus-micro-batch vs only-gc-freeze | -0.0006 | [-0.0018, +0.0004] | 0.3673 | 1.0000 |
+| full-minus-single-forward-and-prefix-kv vs only-prefix-kv | -0.0000 | [-0.0010, +0.0012] | 0.9842 | 1.0000 |
+| full-minus-micro-batch vs only-prefix-kv | -0.0000 | [-0.0001, +0.0000] | 0.5005 | 1.0000 |
+| full-minus-micro-batch vs full-minus-single-forward-and-prefix-kv | -0.0000 | [-0.0012, +0.0010] | 0.9901 | 1.0000 |
+
+`*` Holm-adjusted p < 0.05 (paired randomisation test).
+
 ## Open-loop latency
 
 | point | config | req/s | p50 ms | p95 ms | p99 ms | p99 [min–max] | completed per rep | rejected (all reps) | GC pause p99 ms |
