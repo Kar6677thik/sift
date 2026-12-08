@@ -1,0 +1,102 @@
+{
+  "filter": {
+    "dropped_share": 0.3263706750036719,
+    "score_s": 232.26299981699992,
+    "scored_candidates": 190636,
+    "threshold": 2.7099609375
+  },
+  "mine_s": 288.56912395899997,
+  "strategies": {
+    "bm25-hard-filtered@s1": {
+      "examples": 69180,
+      "fallback_rate": 0.12161029199190518,
+      "model_digest": "e50d39fd4d6f58d1",
+      "train_s": 1142.9435395869987
+    },
+    "bm25-hard-filtered@s2": {
+      "examples": 69180,
+      "fallback_rate": 0.12161029199190518,
+      "model_digest": "909391bc6d1b4c41",
+      "train_s": 1151.2732279470001
+    },
+    "bm25-hard-filtered@s3": {
+      "examples": 69180,
+      "fallback_rate": 0.12161029199190518,
+      "model_digest": "832e54f001c16076",
+      "train_s": 1147.1582172480012
+    },
+    "bm25-hard@s1": {
+      "examples": 69180,
+      "fallback_rate": 0.013905753107834633,
+      "model_digest": "a6d98233e14b9950",
+      "train_s": 1141.498894667
+    },
+    "bm25-hard@s2": {
+      "examples": 69180,
+      "fallback_rate": 0.013905753107834633,
+      "model_digest": "e92d23a23a2d91f7",
+      "train_s": 1151.400263802001
+    },
+    "bm25-hard@s3": {
+      "examples": 69180,
+      "fallback_rate": 0.013905753107834633,
+      "model_digest": "2aded0bec2681b26",
+      "train_s": 1151.5604084260012
+    },
+    "esci-irrelevant@s1": {
+      "examples": 69180,
+      "fallback_rate": 0.421856027753686,
+      "model_digest": "4ec9284d2173d62f",
+      "train_s": 1149.3279549510007
+    },
+    "esci-irrelevant@s2": {
+      "examples": 69180,
+      "fallback_rate": 0.421856027753686,
+      "model_digest": "2b96c432116271db",
+      "train_s": 1138.2763391669996
+    },
+    "esci-irrelevant@s3": {
+      "examples": 69180,
+      "fallback_rate": 0.421856027753686,
+      "model_digest": "8c119ccdac92384d",
+      "train_s": 1148.0020358719994
+    },
+    "in-batch@s1": {
+      "examples": 69180,
+      "fallback_rate": null,
+      "model_digest": "7530931daba1d7ad",
+      "train_s": 694.5498463539998
+    },
+    "in-batch@s2": {
+      "examples": 69180,
+      "fallback_rate": null,
+      "model_digest": "3db6f91efc58259b",
+      "train_s": 689.5723323530001
+    },
+    "in-batch@s3": {
+      "examples": 69180,
+      "fallback_rate": null,
+      "model_digest": "929d46a9dc15f478",
+      "train_s": 689.5454875149999
+    },
+    "random@s1": {
+      "examples": 69180,
+      "fallback_rate": null,
+      "model_digest": "5fc48fb5d81e1451",
+      "train_s": 1133.302890859
+    },
+    "random@s2": {
+      "examples": 69180,
+      "fallback_rate": null,
+      "model_digest": "aaaa70da9e99a5cc",
+      "train_s": 1135.657874647
+    },
+    "random@s3": {
+      "examples": 69180,
+      "fallback_rate": null,
+      "model_digest": "1870068fbcaebd7e",
+      "train_s": 1142.516673861
+    }
+  },
+  "train_queries": 8000
+}

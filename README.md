@@ -114,8 +114,23 @@ differences with bootstrap 95% CIs, `*` = Holm-adjusted p < 0.05 (ADR-0003).
 Hybrid beats either single retriever (vs zero-shot: NDCG@10 +0.0221 [+0.0188, +0.0255]\*), and
 the advantage survives reranking (vs BM25+rerank: +0.0123 [+0.0107, +0.0140]\*).
 
-**Negative-sampling ablation (M2):** five strategies × three seeds, running on Kaggle.
-Results note pending.
+### Negative-sampling ablation ([M2 note](docs/results/m2-negatives.md))
+
+bge-small fine-tuned for one epoch on 8,000 queries, five negative strategies × three seeds
+(test split, across-seed mean; Δ vs zero-shot uses seed-averaged per-query scores):
+
+| negatives | NDCG@10 | Recall@100 | Δ NDCG@10 vs zero-shot |
+|---|---|---|---|
+| ESCI Irrelevant labels | **0.3458** | **0.6317** | +0.0097 [+0.0063, +0.0131]\* |
+| random | 0.3425 | 0.6300 | +0.0064 [+0.0031, +0.0098]\* |
+| in-batch only | 0.3414 | 0.6285 | +0.0052 [+0.0020, +0.0086]\* |
+| BM25 hard, cross-encoder filtered | 0.3406 | 0.6261 | +0.0044 [+0.0010, +0.0080] |
+| BM25 hard | 0.3324 | 0.6169 | −0.0037 [−0.0073, −0.0001] |
+
+Labelled negatives win by a small margin. Unfiltered BM25 hard negatives are a negative
+result: worse than random (−0.0101\*), and filtering likely false negatives recovers +0.0081\*.
+After MiniLM reranking (seed 1) all strategies land within 0.0029 NDCG@10 of each other and none
+differs significantly from zero-shot + rerank (0.3971).
 
 ### ANN indexes ([M2 ANN note](docs/results/m2-ann.md))
 
@@ -231,7 +246,6 @@ admission limit is on the roadmap.
 
 Milestone status is tracked in [`docs/roadmap.md`](docs/roadmap.md). Next:
 
-- Land the M2 negative-sampling results.
 - Admission control in front of the stage deadlines (shed with 503 + `Retry-After`), so
   overload produces fast rejections instead of the 100 req/s collapse measured in M6.
 - Truncated item text (M5's best trade) in the served reranker path, to raise capacity.
