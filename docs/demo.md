@@ -8,8 +8,10 @@ path with `SIFT_DEMO=false` and built artifacts.
 ## 0:00 Start the service
 
 ```bash
-make up    # SIFT_DEMO=true, listens on :8000
+make up    # SIFT_DEMO=true, listens on :8000 and stays in the foreground
 ```
+
+Run every command below in a second terminal.
 
 ## 0:15 A search, with per-stage timings
 

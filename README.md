@@ -46,21 +46,24 @@ flowchart LR
     T --> E[item tower: embed catalogue]
     E --> I[build ANN index<br/>flat / HNSW / IVF-PQ]
     P --> B[build BM25 index]
-    P --> C[compress item texts<br/>title / trunc / extractive / LLM]
+    P --> C[M5 experiment only:<br/>compress item texts<br/>title / trunc / extractive / LLM]
   end
   subgraph online["Online: GET /search"]
     Q[query] --> QT[query tower]
     QT --> ANN[ANN top-K]
-    Q --> BM[BM25 top-K]
-    ANN --> F[RRF fusion]
-    BM --> F
+    Q -. "hybrid=true or dense down" .-> BM[BM25 top-K]
+    ANN --> F[RRF fusion<br/>hybrid only]
+    BM -.-> F
     F --> R[reranker engine<br/>micro-batcher + stages]
     R --> O[results + per-stage timings]
   end
   I -. load .-> ANN
   B -. load .-> BM
-  C -. load .-> R
 ```
+
+By default `/search` runs the dense path (query tower → ANN → rerank); BM25 and fusion run
+only with `hybrid=true` or as the fallback when dense fails. The compressed item texts are an
+offline M5 experiment; the service reranks the catalogue text as is.
 
 Every stage has a deadline and a degraded mode: reranker down → first-stage order; ANN down →
 BM25; both down → 503. Responses list what was skipped in `degraded`
@@ -74,12 +77,17 @@ Requires Python 3.12, [uv](https://docs.astral.sh/uv/) and make.
 ```bash
 make setup     # locked environment + git hooks
 make up        # /search on :8000 in demo mode: bundled 40-item catalogue, no model downloads
+# in a second terminal (make up stays in the foreground):
 curl 'localhost:8000/search?q=running%20shoes&k=3'
 make check     # lint, strict types, tests with the coverage gate
 make reproduce # regenerate every results table and plot from results/
-make bench     # publish HEAD to Kaggle and start every benchmark kernel (needs the Kaggle CLI)
+make bench     # publish HEAD to Kaggle and start every benchmark kernel (see below)
 make help      # every target
 ```
+
+`make bench` needs the Kaggle CLI with your own API key, `KAGGLE_USER=<your-username>` (the
+default is the author's account), a clean checkout whose HEAD is pushed, and permission to push
+tags to `origin`: each run pins its source with a `run/<sha7>` tag.
 
 A two-minute walkthrough of the service is in [`docs/demo.md`](docs/demo.md). Kubernetes
 manifests (`deploy/k8s`, image by digest, probes, PDB, default-deny NetworkPolicy) are deployed
@@ -130,16 +138,18 @@ this code size.
 | + fp16 (2.10× over the fp32 stack) | 774 | 4.17× | −0.0003 [−0.0006, −0.0001], not significant |
 
 - Micro-batching alone costs throughput; length buckets turn it into a gain.
-- **`gc.freeze` is a null result here**: GC pauses stay at about 1 ms or less, so the 100–300 ms
-  stalls reported by LinkedIn do not occur in this process.
+- **`gc.freeze` is a null result here**: the median over repetitions of each run's longest GC
+  pause is at most 1.0 ms in every row, so the 100–300 ms stalls reported by LinkedIn do not
+  occur in this process.
 - Under open-loop load at 19.4 req/s the naive engine is over capacity (p99 34.4 s); the full
   stack with fp16 holds p99 at 446 ms.
 - **Qwen3-Reranker-0.6B (T4, fp16):** the full stack reaches 1.51× (22.6 → 34.1 pairs/s).
   Shared-prefix KV reuse alone gives 1.15× over the single-forward path; skipping `generate`
   adds almost nothing because there is no decode loop to skip. No configuration changes NDCG@10
   significantly.
-- **CPU (4 vCPU):** batching *slows* MiniLM (0.86–0.87×) and ONNX fp32 is slower than PyTorch
-  (0.87×); only dynamic INT8 helps (1.09×, Δ NDCG@10 −0.0007, CI includes 0).
+- **CPU (4 vCPU):** batching *slows* MiniLM (0.86–0.87× of naive). ONNX fp32 is 0.87× of naive
+  and 0.89× of the PyTorch stack it replaces (14.0 vs 15.7 pairs/s). Only dynamic INT8 helps:
+  1.09× of naive, Δ NDCG@10 −0.0007 (CI includes 0).
 
 ### Context vs model compression (M5) and end-to-end `/search` (M6)
 
@@ -170,7 +180,7 @@ Both are queued on Kaggle. Results notes pending.
 - **Cost columns** convert measured throughput at an assumed cloud list price; they are not
   measured bills.
 - **Native code.** No C++ path: CLAUDE.md allows one only when a profile shows a Python-side
-  hotspot, and none did.
+  hotspot, and no profile has been taken on the target hardware yet.
 - **Licences.** The MS MARCO-trained cross-encoders inherit MS MARCO's research-oriented terms,
   so Sift uses them for research benchmarking only ([ADR-0006](docs/adr/0006-licences.md)).
 
