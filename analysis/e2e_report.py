@@ -52,7 +52,9 @@ def main() -> None:
         f"# {res.parent.name} ({res.name})", "",
         (f"Offline index build: {off['items']} items, embed {off['embed_s']:.0f} s, "
          f"index {off['index_s']:.0f} s."), "",
-        "## Client-side latency (open loop, from scheduled arrival)", "", client, "",
+        "## Client-side latency (open loop, from scheduled arrival)", "",
+        ("Percentiles cover 200 responses only, computed per repetition; the table shows "
+         "the median over repetitions."), "", client, "",
         "## Server-side stage timings", "", stages,
     ]) + "\n"  # fmt: skip
     (res / "tables.md").write_text(text, encoding="utf-8")

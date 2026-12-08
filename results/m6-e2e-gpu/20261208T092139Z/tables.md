@@ -4,6 +4,8 @@ Offline index build: 482105 items, embed 831 s, index 240 s.
 
 ## Client-side latency (open loop, from scheduled arrival)
 
+Percentiles cover 200 responses only, computed per repetition; the table shows the median over repetitions.
+
 | offered req/s | sent | errors | degraded | p50 ms | p95 ms | p99 ms | p99 [min–max] |
 |---|---|---|---|---|---|---|---|
 | 10.0 | 1840 | 0 | 236 | 245.4 | 539.8 | 568.9 | 568.9 [567.9–580.3] |

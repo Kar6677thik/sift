@@ -162,7 +162,7 @@ Same 1,000 test requests for every row (paired), MiniLM-L6 fp16 on full text as 
 | config | pairs/s | vs reference | NDCG@10 Δ [95% CI] |
 |---|---|---|---|
 | L6, full text (reference) | 838 | 1.00× | — |
-| L6, first 48 tokens | 2,325 | 2.77× | −0.0046 [−0.0097, +0.0006] |
+| L6, first 48 words | 2,325 | 2.77× | −0.0046 [−0.0097, +0.0006] |
 | L6, extractive summary | 2,188 | 2.61× | −0.0069 [−0.0121, −0.0018] |
 | L6, LLM summary (Qwen2.5-0.5B, offline) | 3,116 | 3.72× | −0.0166 [−0.0246, −0.0088]\* |
 | L6, title only | 4,088 | 4.88× | −0.0165 [−0.0234, −0.0095]\* |
@@ -170,7 +170,7 @@ Same 1,000 test requests for every row (paired), MiniLM-L6 fp16 on full text as 
 | MiniLM-L12 (larger model) | 681 | 0.81× | +0.0018 [−0.0025, +0.0062] |
 | Qwen3-Reranker-0.6B | 37.4 | 0.04× | +0.0184 [+0.0099, +0.0269]\* |
 
-- **Context compression beats model compression**: truncating items to 48 tokens is 2.77× faster
+- **Context compression beats model compression**: truncating items to 48 words is 2.77× faster
   with no significant loss, while the smaller L2 model is only 1.21× faster and loses 0.0153.
   This matches the direction of LinkedIn's finding at our scale.
 - **Zero-shot LLM summaries do not pay off**: they lose as much as titles alone and cost 970 s of
@@ -183,6 +183,8 @@ Same 1,000 test requests for every row (paired), MiniLM-L6 fp16 on full text as 
 
 One process on a T4: bge-small query tower, HNSW over 482k items, MiniLM-L6 fp16 reranking the
 top 50 with a 500 ms deadline; Poisson load, 3 × 60 s per rate, latency from scheduled arrival.
+Percentiles cover 200 responses only (per repetition, median of 3), so the 100 req/s row
+excludes its 7,818 non-200 requests.
 
 | offered req/s | p50 ms | p99 ms | responses degraded | non-200 |
 |---|---|---|---|---|

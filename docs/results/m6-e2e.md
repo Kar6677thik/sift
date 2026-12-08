@@ -28,6 +28,8 @@ Raw data and generated tables: [`results/m6-e2e-gpu/20261208T092139Z/`](../../re
 | 100 | 18,065 | 7,818 | 9,366 | 51,476.5 | 122,229.5 | 138,488.5 |
 
 From `tables.md` and `requests.parquet`. "Degraded" means a 200 response that skipped a stage.
+Latency percentiles are over 200 responses only, computed per 60 s repetition and then the median of the 3 repetitions is reported. At 100 req/s they therefore exclude the 7,818 non-200 requests and describe only the
+requests that got an answer.
 
 - **The reranker sets the capacity.** Each request reranks 50 pairs, and this engine scores
   about 774–838 pairs/s on the T4 (M3, M5), so it saturates near 15–17 req/s. At 10 req/s the

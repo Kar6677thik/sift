@@ -18,7 +18,7 @@ Raw data, generated tables and Pareto plot:
 - **Serving stack**: the full M3 engine (batched forward and tokenisation, micro-batching with
   length buckets, `gc.freeze`) for every MiniLM row; the Qwen rows add the single-forward path.
 - **Context compression** (item text shown to `cross-encoder/ms-marco-MiniLM-L-6-v2`, fp16):
-  title only; first 48 tokens (`truncate48`); an extractive summary; an LLM summary from
+  title only; first 48 whitespace-separated words (`truncate48`; shorter items stay whole); an extractive summary; an LLM summary from
   `Qwen/Qwen2.5-0.5B-Instruct`, computed offline.
 - **Model compression** (full item text): MiniLM L6 in fp32, MiniLM L2 and L12 in fp16, and
   Qwen3-Reranker-0.6B in fp16 (with full text and with titles).
@@ -44,7 +44,7 @@ Raw data, generated tables and Pareto plot:
 All values are copied from `tables.md`; the 45-pair table is there too.
 
 - **Context compression beats model compression at the same speed-up.** Truncating items to 48
-  tokens gives 2.77× throughput with no significant NDCG@10 loss (−0.0046, Holm p = 0.92,
+  words gives 2.77× throughput with no significant NDCG@10 loss (−0.0046, Holm p = 0.92,
   inside the 0.005 tolerance). Shrinking the model to MiniLM-L2 gives only 1.21× and loses
   0.0153 NDCG@10 (significant). Truncation vs L2: +0.0106 NDCG@10 [+0.0036, +0.0177] in
   truncation's favour (unadjusted p = 0.0035, Holm p = 0.0735, so not significant after
@@ -65,8 +65,11 @@ All values are copied from `tables.md`; the 45-pair table is there too.
   *better* than L6-full (+0.0184) but runs at 0.04× its throughput (about 22× the cost per
   pair). Giving Qwen only titles keeps 3.7× of its speed back and lands at L6-full's quality
   (+0.0032, not significant). MiniLM-L12 is slower than L6 (0.81×) with no significant gain.
-- On the plot, the cheap end of the Pareto front is context compression (title, truncate48,
-  extractive); L6-full and L12 sit in the middle; Qwen is the high-quality, high-cost corner.
+- **The measured Pareto front** (no other config is both cheaper and better) is, from cheap to
+  expensive: L6-title, L6-truncate48, L6-full, L12-fp16, qwen3-0.6b-fp16-title, qwen3-0.6b-fp16.
+  Extractive and LLM summaries, L2 and L6-fp32 are dominated: truncate48 is cheaper and better
+  than extractive, title than the LLM summary, truncate48 than L2, and L12 than L6-fp32. Many
+  adjacent front points do not differ significantly in quality (see the all-pairs table).
 
 ## Limitations
 
@@ -74,6 +77,6 @@ All values are copied from `tables.md`; the 45-pair table is there too.
   price converted from measured throughput.
 - Quality is NDCG@10 of the reranked judged pool (ESCI Task 1 style), not of full-catalogue
   retrieval.
-- Truncation length (48 tokens) and the summariser prompt were fixed in advance, not tuned.
+- Truncation length (48 words) and the summariser prompt were fixed in advance, not tuned.
 - The LLM summaries were generated once and cached; their 970 s cost is for this pool's items
   only and would scale with the catalogue.
