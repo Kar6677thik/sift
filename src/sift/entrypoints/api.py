@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import time
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 import structlog
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from opentelemetry import trace
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -42,6 +44,7 @@ MAX_DOC_CHARS = 4096
 MAX_BODY_BYTES = 2 * 1024 * 1024  # 256 documents of 4,096 characters, with JSON overhead
 RETRY_AFTER_S = "1"
 UNMATCHED = "unmatched"  # one label for every path no route serves (bounded label set)
+UI_DIR = Path(__file__).parent / "ui"  # the search console: static files, no build step
 
 
 class Metrics:
@@ -77,6 +80,19 @@ class SearchOut(BaseModel):
     results: list[HitOut]
     timings_ms: dict[str, float]
     degraded: list[str]
+
+
+class StackInfo(BaseModel):
+    """What this process serves, so a client can describe it without hardcoding the stack."""
+
+    items: int
+    encoder: str | None
+    index: str | None
+    bm25: bool
+    reranker: str | None
+    rerank_depth: int
+    deadlines_ms: dict[str, int]
+    demo: bool
 
 
 class RerankIn(BaseModel):
@@ -192,6 +208,20 @@ def create_app(
         return RerankOut(scores=scores)
 
     return app
+
+
+def add_console(app: FastAPI, info: StackInfo) -> None:
+    """The search console at ``/`` and ``GET /info``, which it reads to describe the stack."""
+
+    @app.get("/info")
+    async def info_endpoint() -> StackInfo:
+        return info
+
+    @app.get("/", include_in_schema=False)
+    async def console() -> FileResponse:
+        return FileResponse(UI_DIR / "index.html")
+
+    app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
 
 
 async def _bounded(request: Request,

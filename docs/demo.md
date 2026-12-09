@@ -13,6 +13,9 @@ Needs uv 0.13.7 (pinned by `required-version` in `pyproject.toml`) and a `make s
 make up    # SIFT_DEMO=true, listens on :8000 and stays in the foreground
 ```
 
+Open <http://localhost:8000> for the search console: it runs the same `/search` calls and draws
+each response's per-stage timings and skipped stages (ADR-0007).
+
 Run every command below in a second terminal, from the repository root (the JSON formatting
 uses the project's Python through `uv run`).
 

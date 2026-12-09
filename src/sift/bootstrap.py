@@ -234,12 +234,12 @@ def search_app(settings: Settings) -> FastAPI:
         SearchService,
         pool_offload,
     )
-    from sift.entrypoints.api import create_app  # noqa: PLC0415
+    from sift.entrypoints.api import StackInfo, add_console, create_app  # noqa: PLC0415
     from sift.serving.engine import RerankEngine  # noqa: PLC0415
 
     store = artifact_store(settings.artifacts_dir)
     engine: RerankEngine | None = None
-    cat, enc, idx = _first_stage(settings, store)
+    cat, enc, idx, stack = _first_stage(settings, store)
     if settings.reranker_model and not settings.demo:
         engine = _reranker_engine(settings, RerankEngine)
     lexical = bm25(list(cat.texts)) if settings.bm25 else None
@@ -259,6 +259,13 @@ def search_app(settings: Settings) -> FastAPI:
         ),
     )  # fmt: skip
     provider = tracer_provider(settings)
+    info = StackInfo(
+        items=len(cat.ids), encoder=stack["encoder"], index=stack["index"],
+        bm25=lexical is not None, reranker=settings.reranker_model if engine else None,
+        rerank_depth=settings.rerank_depth, demo=settings.demo,
+        deadlines_ms={"encode": settings.encode_timeout_ms, "ann": settings.ann_timeout_ms,
+                      "bm25": settings.bm25_timeout_ms, "rerank": settings.rerank_timeout_ms},
+    )  # fmt: skip
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -278,19 +285,25 @@ def search_app(settings: Settings) -> FastAPI:
             lexical_pool.shutdown(wait=False, cancel_futures=True)
             provider.shutdown()
 
-    return create_app(service, engine, lifespan=lifespan, tracer=provider.get_tracer("sift"),
-                      instance_id=settings.instance_id)  # fmt: skip
+    app = create_app(service, engine, lifespan=lifespan, tracer=provider.get_tracer("sift"),
+                     instance_id=settings.instance_id)  # fmt: skip
+    add_console(app, info)
+    return app
 
 
-def _first_stage(settings: Settings, store: FileArtifactStore) -> tuple[Catalogue, Any, Any]:
-    """Catalogue, query encoder and ANN index (both ``None`` for a BM25-only service)."""
+def _first_stage(
+    settings: Settings, store: FileArtifactStore
+) -> tuple[Catalogue, Any, Any, dict[str, str | None]]:
+    """Catalogue, query encoder, ANN index (both ``None`` for a BM25-only service), and labels."""
     import json  # noqa: PLC0415
 
     from sift.adapters.hashing_encoder import HashingEncoder  # noqa: PLC0415
 
     enc: Any = None
     idx: Any = None
+    stack: dict[str, str | None] = {"encoder": None, "index": None}
     if settings.demo:
+        stack = {"encoder": "hashing (demo)", "index": "flat"}
         cat = _demo_catalogue(settings.demo_catalogue)
         enc = HashingEncoder()
         idx = vector_index(IndexSpec("flat"), enc.dim)
@@ -319,7 +332,17 @@ def _first_stage(settings: Settings, store: FileArtifactStore) -> tuple[Catalogu
             idx.set_search_param(settings.index_search_param)
             enc = encoder(meta["model"], query_prefix=meta["query_prefix"], batch_size=32,
                           fp16=True)  # fmt: skip
-    return cat, enc, idx
+            stack = {"encoder": meta["model"], "index": _index_label(spec)}
+    return cat, enc, idx, stack
+
+
+def _index_label(spec: IndexSpec) -> str:
+    """A short human name for an index spec (shown by the search console)."""
+    if spec.kind == "hnsw":
+        return f"HNSW M={spec.hnsw_m}"
+    if spec.kind == "ivfpq":
+        return f"IVF-PQ {spec.nlist} lists"
+    return spec.kind
 
 
 def _reranker_engine(settings: Settings, engine_cls: Any) -> Any:  # noqa: ANN401

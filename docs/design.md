@@ -135,6 +135,10 @@ POST /rerank   {"query": str (1..512 chars), "documents": [str (<= 4096 chars)] 
                ->  {"scores": [float]}
 400 invalid body   411 no Content-Length   413 body > 2 MiB   503 reranker down / overloaded
 GET  /healthz  liveness      GET /readyz  a first-stage retriever is loaded      GET /metrics
+GET  /info     {"items": int, "encoder": str|null, "index": str|null, "bm25": bool,
+                "reranker": str|null, "rerank_depth": int, "deadlines_ms": {stage: int},
+                "demo": bool}
+GET  /         search console (static HTML; files under /ui), ADR-0007
 500 any unexpected error (counted in the RED metrics, carries x-request-id)
 ```
 

@@ -3,7 +3,7 @@ import pytest
 
 from sift.application.search import SearchService
 from sift.domain.errors import OverloadedError
-from sift.entrypoints.api import create_app
+from sift.entrypoints.api import StackInfo, add_console, create_app
 from tests.unit.test_search import CAT, Reranker, service
 
 
@@ -96,3 +96,21 @@ async def test_healthz_echoes_the_instance_id() -> None:
     app = create_app(service(), None, instance_id="run-1")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         assert (await c.get("/healthz")).json() == {"status": "ok", "instance": "run-1"}
+
+
+async def test_info_and_console_are_served() -> None:
+    info = StackInfo(items=3, encoder="enc", index="flat", bm25=True, reranker=None,
+                     rerank_depth=50, deadlines_ms={"rerank": 500}, demo=True)  # fmt: skip
+    app = create_app(service(), None)
+    add_console(app, info)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/info")).json()["items"] == 3
+        page = await c.get("/")
+        assert page.status_code == 200
+        assert "<h1>Search</h1>" in page.text
+        assert (await c.get("/ui/console.js")).status_code == 200
+
+
+async def test_the_api_alone_serves_no_console() -> None:
+    async with client(service()) as c:
+        assert (await c.get("/info")).status_code == 404
