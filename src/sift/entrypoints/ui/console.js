@@ -61,12 +61,18 @@ async function loadInfo() {
     return;
   }
   $("scope").textContent = `${info.demo ? "Demo catalogue" : "Amazon ESCI (US)"} · ${fmtInt.format(info.items)} items`;
+  // Model names come from configuration and index metadata, so they are inserted as text, never HTML.
   const parts = [];
-  if (info.encoder) parts.push(`<b>${short(info.encoder)}</b> query tower`);
-  if (info.index) parts.push(`<b>${info.index}</b> index`);
-  if (info.bm25) parts.push("<b>BM25</b> fallback");
-  if (info.reranker) parts.push(`<b>${short(info.reranker)}</b> rerank of the top ${info.rerank_depth}`);
-  $("stack").innerHTML = parts.join(" · ");
+  if (info.encoder) parts.push([short(info.encoder), " query tower"]);
+  if (info.index) parts.push([info.index, " index"]);
+  if (info.bm25) parts.push(["BM25", " fallback"]);
+  if (info.reranker) parts.push([short(info.reranker), ` rerank of the top ${info.rerank_depth}`]);
+  const stack = $("stack");
+  stack.replaceChildren();
+  parts.forEach(([name, rest], i) => {
+    if (i) stack.append(" · ");
+    stack.append(el("b", "", name), rest);
+  });
   if (!history.length) {
     $("finding").textContent =
       `Search ${fmtInt.format(info.items)} products. Candidates come from the query tower and ANN index, ` +
