@@ -108,17 +108,23 @@ async function search(q, k, rerank, hybrid) {
     if (!r.ok) throw Object.assign(new Error(body.detail || `HTTP ${r.status}`), { status: r.status });
     // Where each result stood before reranking: the same query in first-stage order, fetched
     // after the main request so the two never compete for the same CPU.
+    // The comparison is optional: if it fails, or either response fell back to another first
+    // stage (so the two orders come from different retrieval paths), the column shows "–".
     let before = null;
-    const reranked = rerank && info.reranker && !body.degraded.includes("rerank");
-    if (reranked) {
+    const reranked = wasReranked(body, rerank);
+    if (reranked && !fellBack(body)) {
       const depth = Math.min(Math.max(info.rerank_depth, k), 100);
-      const r0 = await fetch(`/search?${params(q, depth, false, hybrid)}`, { signal: ctrl.signal });
-      if (r0.ok) {
-        const b0 = await r0.json();
-        before = new Map(b0.results.map((h, i) => [h.item_id, i + 1]));
+      try {
+        const r0 = await fetch(`/search?${params(q, depth, false, hybrid)}`, { signal: ctrl.signal });
+        if (r0.ok) {
+          const b0 = await r0.json();
+          if (!fellBack(b0)) before = new Map(b0.results.map((h, i) => [h.item_id, i + 1]));
+        }
+      } catch (err) {
+        if (err.name === "AbortError") throw err;
       }
     }
-    render(body, { rid, url, before, rerank, hybrid, k });
+    render(body, { rid, url, before, rerank, reranked, hybrid, k });
   } catch (err) {
     if (err.name === "AbortError") return;
     showError(err, () => search(q, k, rerank, hybrid));
@@ -129,6 +135,15 @@ async function search(q, k, rerank, hybrid) {
       button.textContent = "Search";
     }
   }
+}
+
+// What the response says happened, not what was asked for.
+function wasReranked(body, requested) {
+  return Boolean(requested && info.reranker && !body.degraded.includes("rerank"));
+}
+
+function fellBack(body) {
+  return body.degraded.includes("dense") || body.degraded.includes("bm25");
 }
 
 function showSkeleton(k) {
@@ -174,7 +189,6 @@ function render(body, ctx) {
   box.className = "empty";
   box.hidden = body.results.length > 0;
   if (!body.results.length) box.textContent = "No products matched this query.";
-  $("deadlines").hidden = true;
   for (const p of $("waterfall").querySelectorAll(".empty-line")) p.hidden = true;
 
   let moved = 0;
@@ -213,7 +227,7 @@ function render(body, ctx) {
 
   const n = body.results.length;
   const t = body.timings_ms;
-  const mode = [ctx.hybrid ? "Hybrid" : "Dense", ctx.rerank && info.reranker ? "reranked" : "first-stage order"];
+  const mode = [ctx.hybrid ? "Hybrid" : "Dense", ctx.reranked ? "reranked" : "first-stage order"];
   $("results-meta").textContent = `${n} of k = ${ctx.k} · ${mode.join(", ")}`;
   $("finding").innerHTML = finding(body, n, moved, ctx);
   drawWaterfall(t, body.degraded);
@@ -231,13 +245,32 @@ function finding(body, n, moved, ctx) {
   const head = `<b>${n} results in ${ms(t.total)}</b>`;
   if (d.includes("dense")) return `${head}. Dense retrieval failed, so BM25 answered alone.`;
   if (d.includes("rerank")) {
-    const limit = info.deadlines_ms.rerank;
-    return `${head}. The reranker missed its ${limit} ms deadline, so these are in first-stage order.`;
+    return `${head}. ${rerankFailure(t)}, so these are in first-stage order.`;
   }
   if (ctx.before) {
     return `${head} for “${esc(body.query)}”. Reranking moved ${moved} of the top ${n} from their first-stage positions.`;
   }
+  if (ctx.reranked) {
+    return `${head} for “${esc(body.query)}”, reranked. First-stage positions are not available for this search.`;
+  }
   return `${head} for “${esc(body.query)}”, in first-stage order.`;
+}
+
+// The API reports a skipped stage, not why; a duration at the deadline is the only timeout sign.
+function rerankFailure(t) {
+  const limit = info.deadlines_ms.rerank;
+  if (limit !== undefined && t.rerank !== undefined && t.rerank >= limit) {
+    return `The reranker missed its ${limit} ms deadline`;
+  }
+  return "The reranker was unavailable or failed";
+}
+
+// Which timed stage a degraded marker points at. "dense" covers encode and ANN search; the last
+// of them that recorded a time is the one that failed (a failed encode never starts the search).
+function failedStages(t, degraded) {
+  const failed = new Set(degraded);
+  if (failed.has("dense")) failed.add("ann" in t ? "ann" : "encode");
+  return failed;
 }
 
 function niceMax(v) {
@@ -252,10 +285,11 @@ function drawWaterfall(t, degraded) {
   wf.replaceChildren();
   const max = niceMax(t.total * 1.04);
   let start = 0;
+  const failed = failedStages(t, degraded);
   for (const s of STAGES) {
     if (!(s.key in t)) continue;
     const dur = t[s.key];
-    const missed = degraded.includes(s.key);
+    const missed = failed.has(s.key);
     wf.append(stageRow(s.name, s.sub(info), start, dur, max, missed ? "is-missed" : "", missed));
     start += dur;
   }
@@ -278,7 +312,7 @@ function stageRow(name, sub, start, dur, max, cls, missed, total = false) {
   const bar = el("div", `bar ${cls}`.trim());
   bar.style.left = `${(start / max) * 100}%`;
   bar.style.width = `${(dur / max) * 100}%`;
-  bar.title = `${name}: ${ms(dur)}${missed ? " (deadline missed)" : ""}`;
+  bar.title = `${name}: ${ms(dur)}${missed ? " (skipped: deadline missed or stage failed)" : ""}`;
   track.append(bar);
   const value = el("div", `stage-ms num${missed ? " missed" : ""}`, ms(dur));
   row.append(label, track, value);
@@ -286,7 +320,7 @@ function stageRow(name, sub, start, dur, max, cls, missed, total = false) {
 }
 
 function remember(q, ctx, total, n) {
-  history.unshift({ q, k: ctx.k, rerank: ctx.rerank, hybrid: ctx.hybrid, total, n });
+  history.unshift({ q, k: ctx.k, rerank: ctx.rerank, reranked: ctx.reranked, hybrid: ctx.hybrid, total, n });
   history.length = Math.min(history.length, HISTORY_MAX);
   const list = $("history");
   list.replaceChildren();
@@ -294,7 +328,7 @@ function remember(q, ctx, total, n) {
     const li = el("li", "history-item");
     li.tabIndex = 0;
     li.append(el("span", "history-q", h.q), el("span", "history-ms num", ms(h.total)));
-    const mode = `${h.hybrid ? "Hybrid" : "Dense"}${h.rerank && info.reranker ? " + rerank" : ""} · ${h.n} results`;
+    const mode = `${h.hybrid ? "Hybrid" : "Dense"}${h.reranked ? " + rerank" : ""} · ${h.n} results`;
     li.append(el("span", "history-mode", mode));
     const run = () => {
       $("q").value = h.q;

@@ -8,7 +8,7 @@ Two-stage neural product search, built and measured end to end on public data.
 
 Sift answers a product query in two steps, the way production search engines do. A cheap first stage (a two-tower embedding model with an approximate nearest-neighbour index, plus BM25) pulls a few hundred candidates out of 482,105 Amazon products. An expensive cross-encoder then reranks the top 50. Around that pipeline the project measures which engineering choices matter: negative sampling for the retriever, ANN index types, reranker serving optimisations, and compressing either the model or its input. Every quality claim carries a paired significance test, and every number links to its raw data.
 
-**At a glance** (test split of the Amazon ESCI benchmark, 8,956 queries; `*` marks a difference that is significant after Holm correction):
+**At a glance** (Amazon ESCI benchmark; the hybrid and negative-sampling rows use the 8,956-query test split, and the other rows use the query and request samples their results notes state; `*` marks a difference that is significant after Holm correction):
 
 | What was tested | Result |
 |---|---|
