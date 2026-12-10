@@ -91,6 +91,7 @@ class StackInfo(BaseModel):
     bm25: bool
     reranker: str | None
     rerank_depth: int
+    candidates: int
     deadlines_ms: dict[str, int]
     demo: bool
 

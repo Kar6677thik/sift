@@ -19,17 +19,28 @@ const STAGES = [
   { key: "rerank", name: "Rerank", sub: (i) => `${short(i.reranker)} · top ${i.rerank_depth}` },
 ];
 const HISTORY_MAX = 6;
+// Client-side ceilings so no request can leave the page waiting forever. The search deadline sits
+// well above the server's per-stage deadlines; the comparison is optional, so it gets less.
+const SEARCH_TIMEOUT_MS = 10000;
+const COMPARE_TIMEOUT_MS = 5000;
+const STATUS_TIMEOUT_MS = 3000;
 
 const $ = (id) => document.getElementById(id);
 const fmtInt = new Intl.NumberFormat("en-US");
 const ms = (v) => `${v.toFixed(1)} ms`;
-let info = { items: 0, encoder: null, index: null, bm25: true, reranker: null, rerank_depth: 50, deadlines_ms: {}, demo: false };
+let info = { items: 0, encoder: null, index: null, bm25: true, reranker: null, rerank_depth: 50, candidates: 200, deadlines_ms: {}, demo: false };
 const history = [];
 let pending = null;
 
 function short(model) {
   if (!model) return "";
   return model.split("/").pop();
+}
+
+// fetch with a deadline, still cancelled when `signal` (a newer search) aborts.
+function get(url, timeoutMs, signal) {
+  const t = AbortSignal.timeout(timeoutMs);
+  return fetch(url, { signal: signal ? AbortSignal.any([signal, t]) : t });
 }
 
 function el(tag, cls, text) {
@@ -42,7 +53,7 @@ function el(tag, cls, text) {
 // ---------- stack description and readiness ----------
 async function loadInfo() {
   try {
-    const r = await fetch("/info");
+    const r = await get("/info", STATUS_TIMEOUT_MS);
     if (!r.ok) throw new Error(String(r.status));
     info = await r.json();
   } catch {
@@ -61,15 +72,16 @@ async function loadInfo() {
       `Search ${fmtInt.format(info.items)} products. Candidates come from the query tower and ANN index, ` +
       (info.reranker ? "then a cross-encoder reranks them." : "in first-stage order (no reranker loaded).");
   }
+  // A search that finished before /info returned has already replaced the start panel.
   const dl = $("deadlines");
-  dl.replaceChildren();
+  if (dl) dl.replaceChildren();
   for (const s of STAGES) {
     const limit = info.deadlines_ms[s.key];
     const used = s.key === "rerank" ? info.reranker : s.key === "bm25" ? info.bm25 : info.encoder;
     if (limit === undefined || !used) continue;
     const dt = el("dt", "", s.name);
     dt.append(el("small", "", s.sub(info)));
-    dl.append(dt, el("dd", "num", `deadline ${limit} ms`));
+    dl?.append(dt, el("dd", "num", `deadline ${limit} ms`));
   }
   $("rerank").disabled = !info.reranker;
   if (!info.reranker) $("rerank").checked = false;
@@ -78,7 +90,7 @@ async function loadInfo() {
 async function loadReady() {
   const pill = $("ready");
   try {
-    const r = await fetch("/readyz");
+    const r = await get("/readyz", STATUS_TIMEOUT_MS);
     pill.textContent = r.ok ? "Ready" : "Not ready";
     pill.className = `pill ${r.ok ? "pill-positive" : "pill-negative"}`;
   } catch {
@@ -102,26 +114,28 @@ async function search(q, k, rerank, hybrid) {
   if (!$("rows").children.length) showSkeleton(k);
   const url = `/search?${params(q, k, rerank, hybrid)}`;
   try {
-    const r = await fetch(url, { signal: ctrl.signal });
+    const r = await get(url, SEARCH_TIMEOUT_MS, ctrl.signal);
     const rid = r.headers.get("x-request-id") || "";
     const body = await r.json();
     if (!r.ok) throw Object.assign(new Error(body.detail || `HTTP ${r.status}`), { status: r.status });
     // Where each result stood before reranking: the same query in first-stage order, fetched
     // after the main request so the two never compete for the same CPU.
-    // The comparison is optional: if it fails, or either response fell back to another first
-    // stage (so the two orders come from different retrieval paths), the column shows "–".
+    // The comparison is optional: if it fails or times out, if either response fell back to another
+    // first stage, or if its larger k would widen the candidate pool (changing the fused order),
+    // the two orders are not comparable and the column shows "–".
     let before = null;
     const reranked = wasReranked(body, rerank);
-    if (reranked && !fellBack(body)) {
-      const depth = Math.min(Math.max(info.rerank_depth, k), 100);
+    const depth = Math.min(Math.max(info.rerank_depth, k), 100);
+    const samePool = Math.max(info.candidates, depth) === Math.max(info.candidates, k);
+    if (reranked && samePool && !fellBack(body)) {
       try {
-        const r0 = await fetch(`/search?${params(q, depth, false, hybrid)}`, { signal: ctrl.signal });
+        const r0 = await get(`/search?${params(q, depth, false, hybrid)}`, COMPARE_TIMEOUT_MS, ctrl.signal);
         if (r0.ok) {
           const b0 = await r0.json();
           if (!fellBack(b0)) before = new Map(b0.results.map((h, i) => [h.item_id, i + 1]));
         }
       } catch (err) {
-        if (err.name === "AbortError") throw err;
+        if (ctrl.signal.aborted) throw err;
       }
     }
     render(body, { rid, url, before, rerank, reranked, hybrid, k });
@@ -172,7 +186,9 @@ function showError(err, retry) {
   box.textContent =
     err.status === 503
       ? `Search is unavailable: ${err.message}.`
-      : `Search failed: ${err.message}.`;
+      : err.name === "TimeoutError"
+        ? `Search did not answer within ${SEARCH_TIMEOUT_MS / 1000} s.`
+        : `Search failed: ${err.message}.`;
   const again = el("button", "", "Retry");
   again.type = "button";
   again.addEventListener("click", retry);

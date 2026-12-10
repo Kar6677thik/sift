@@ -100,7 +100,8 @@ async def test_healthz_echoes_the_instance_id() -> None:
 
 async def test_info_and_console_are_served() -> None:
     info = StackInfo(items=3, encoder="enc", index="flat", bm25=True, reranker=None,
-                     rerank_depth=50, deadlines_ms={"rerank": 500}, demo=True)  # fmt: skip
+                     rerank_depth=50, candidates=200, deadlines_ms={"rerank": 500},
+                     demo=True)  # fmt: skip
     app = create_app(service(), None)
     add_console(app, info)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:

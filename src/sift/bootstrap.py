@@ -262,7 +262,8 @@ def search_app(settings: Settings) -> FastAPI:
     info = StackInfo(
         items=len(cat.ids), encoder=stack["encoder"], index=stack["index"],
         bm25=lexical is not None, reranker=settings.reranker_model if engine else None,
-        rerank_depth=settings.rerank_depth, demo=settings.demo,
+        rerank_depth=settings.rerank_depth, candidates=settings.candidates,
+        demo=settings.demo,
         deadlines_ms={"encode": settings.encode_timeout_ms, "ann": settings.ann_timeout_ms,
                       "bm25": settings.bm25_timeout_ms, "rerank": settings.rerank_timeout_ms},
     )  # fmt: skip
