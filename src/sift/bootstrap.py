@@ -277,6 +277,7 @@ def search_app(settings: Settings) -> FastAPI:
             except Exception:
                 log.exception("reranker.warmup_failed")
                 await engine.stop()  # terminal: later scores raise and degrade to "rerank"
+                info.reranker = None  # stop advertising a reranker that can no longer score
         try:
             yield
         finally:

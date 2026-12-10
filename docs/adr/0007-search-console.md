@@ -24,6 +24,6 @@ The project needs a visual demo of `/search` for the README video and for anyone
 ## Consequences
 
 - The service image carries four small static files, and `GET /` returns HTML instead of a 404.
-- `GET /info` is part of the public API contract ([design §4](../design.md#4-api-contracts)).
+- `GET /info` is part of the public API contract ([design §4](../design.md#4-api-contracts)). It publishes the configured model references as they are, so a deployment that loads models from private repositories or local paths exposes those names to anyone who can reach the service; such a deployment should restrict access to `/info` or treat the names as public. If reranker warm-up fails, `/info` stops reporting a reranker so the console disables the control.
 - With reranking on, each console search makes two `/search` calls; scripted clients and load tests are unaffected.
 - The console has no automated browser test. Its routes are covered by unit tests; its rendering was checked by hand at 1440, 768 and 390 px.
