@@ -57,7 +57,11 @@ async function loadInfo() {
     if (!r.ok) throw new Error(String(r.status));
     info = await r.json();
   } catch {
-    $("stack").textContent = "Stack description unavailable";
+    // Without /info the console cannot tell whether a reranker is loaded, so it does not offer one:
+    // what it sends then always matches how it labels the results.
+    $("stack").textContent = "Stack description unavailable; reranking is off in the console";
+    $("rerank").checked = false;
+    $("rerank").disabled = true;
     return;
   }
   $("scope").textContent = `${info.demo ? "Demo catalogue" : "Amazon ESCI (US)"} · ${fmtInt.format(info.items)} items`;
