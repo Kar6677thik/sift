@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sift search console</title>
+  <meta name="description" content="Query the Sift two-stage product search service and see where each request spends its time.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/ui/console.css">
+  <link rel="icon" href="/ui/mark.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="Sift">
+    <div class="brand">
+      <img src="/ui/mark.svg" alt="" width="20" height="20">
+      <span class="brand-name">Sift</span>
+    </div>
+    <div class="scope">
+      <span class="scope-label">Catalogue</span>
+      <span class="scope-value" id="scope">Amazon ESCI (US)</span>
+    </div>
+    <nav class="nav" aria-label="Service">
+      <a class="nav-item is-active" href="/" aria-current="page">Search</a>
+      <a class="nav-item" href="/docs">API reference</a>
+      <a class="nav-item" href="/metrics">Prometheus metrics</a>
+      <a class="nav-item" href="/info">Stack description</a>
+    </nav>
+    <div class="sidebar-foot">
+      <a class="nav-item" href="https://github.com/Kar6677thik/sift">Source on GitHub</a>
+    </div>
+  </aside>
+
+  <header class="topbar">
+    <p class="stack" id="stack">Loading the stack description…</p>
+    <span class="pill pill-neutral" id="ready">Checking</span>
+  </header>
+
+  <main class="sheet">
+    <div class="title-row">
+      <h1>Search</h1>
+      <p class="finding" id="finding">Two-stage product search: a query tower and ANN index find candidates, a cross-encoder reranks them.</p>
+    </div>
+
+    <form class="query-row" id="form" role="search">
+      <label class="visually-hidden" for="q">Query</label>
+      <input class="input query" id="q" name="q" type="search" autocomplete="off" maxlength="512"
+             placeholder="Search products, for example knife sets without block" required>
+      <label class="field">
+        <span>Results</span>
+        <select class="input select" id="k" name="k">
+          <option value="5">5</option>
+          <option value="10" selected>10</option>
+          <option value="20">20</option>
+        </select>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="rerank" name="rerank" checked disabled>
+        <span>Rerank</span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="hybrid" name="hybrid">
+        <span>Hybrid with BM25</span>
+      </label>
+      <button class="button primary" id="go" type="submit">Search</button>
+    </form>
+
+
+    <div class="grid">
+      <section class="card results" aria-labelledby="results-title" aria-live="polite">
+        <div class="card-head">
+          <h2 id="results-title">Results</h2>
+          <span class="card-meta" id="results-meta">No query yet</span>
+        </div>
+        <table class="table" id="table">
+          <thead>
+            <tr>
+              <th class="num rank-col" scope="col">Rank</th>
+              <th scope="col">Product</th>
+              <th class="num" scope="col">First stage</th>
+              <th class="num" scope="col">Score</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="start" id="empty">
+          <p class="start-lead">Try a held-out query from the ESCI test split:</p>
+          <ol class="sample-list" id="samples"></ol>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="card timing" aria-labelledby="timing-title">
+          <div class="card-head">
+            <h2 id="timing-title">Where the time went</h2>
+            <span class="card-meta num" id="total">–</span>
+          </div>
+          <div class="waterfall" id="waterfall">
+            <p class="empty-line">Each stage runs under its own deadline. A stage that misses it is skipped and the response lists it as degraded.</p>
+            <dl class="deadlines" id="deadlines"></dl>
+          </div>
+          <div class="axis num" id="axis" aria-hidden="true"></div>
+          <div class="request" id="request" hidden>
+            <span class="request-label">Request</span>
+            <code class="mono" id="rid"></code>
+            <a class="text-link" id="raw" href="#">JSON</a>
+          </div>
+        </section>
+
+        <section class="card history" aria-labelledby="history-title">
+          <div class="card-head">
+            <h2 id="history-title">This session</h2>
+            <span class="card-meta" id="history-meta">0 searches</span>
+          </div>
+          <ol class="history-list" id="history"></ol>
+          <p class="empty-line" id="history-empty">Searches you run here are listed with their total time.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="/ui/console.js" defer></script>
+</body>
+</html>
