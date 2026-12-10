@@ -114,7 +114,10 @@ function params(q, k, rerank, hybrid) {
   return new URLSearchParams({ q, k: String(k), rerank: String(rerank), hybrid: String(hybrid) });
 }
 
-async function search(q, k, rerank, hybrid) {
+async function search(q, k, requested, hybrid) {
+  // Rerank only once /info has confirmed a reranker. A search made before it loads (or when it
+  // cannot be read) asks for first-stage order, so the request and its label always agree.
+  const rerank = Boolean(requested && info.reranker);
   if (pending) pending.abort();
   const ctrl = new AbortController();
   pending = ctrl;
