@@ -362,7 +362,7 @@ function remember(q, ctx, total, n) {
     const run = () => {
       $("q").value = h.q;
       $("k").value = String(h.k);
-      $("rerank").checked = h.rerank;
+      if (!$("rerank").disabled) $("rerank").checked = h.rerank;
       $("hybrid").checked = h.hybrid;
       search(h.q, h.k, h.rerank, h.hybrid);
     };
