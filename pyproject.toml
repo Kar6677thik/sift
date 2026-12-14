@@ -26,7 +26,7 @@ dependencies = [
     "sentence-transformers==6.3.0",
     "structlog==26.1.0",
     "torch==2.15.0",
-    "transformers==5.26.0",
+    "transformers==5.27.0",
     "typer==0.29.3",
     "uvicorn[standard]==0.55.0",
     "datasets==5.2.0",
